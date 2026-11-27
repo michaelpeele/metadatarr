@@ -30,7 +30,7 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Fix `code/README.md` auth routes to `POST /v1/auth/keys/rotate` and `DELETE /v1/auth/keys`.
   - [x] Create `code/backend/tests/test_health.py` asserting sole `/health` and no `api/health.py`.
   - [x] Verify `code/frontend/src/api.js` uses `PATCH` for source and settings (no change).
-  - [ ] Run `npm test` and confirm the standing suite passes.
+  - [x] Run `npm test` and confirm the standing suite passes.
 - [ ] [sprint:backend] (validation: Backend) Run backend focused tests.
 
 ## Sprint: frontend
