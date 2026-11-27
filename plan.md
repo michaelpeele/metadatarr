@@ -69,7 +69,7 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
 - [x] [sprint:frontend] Write validated handoff after production gate passes.
 
 ## Sprint: tests
-- [ ] [sprint:tests] Build standing test suite — see [PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md](.project_documents/PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md).
+- [x] [sprint:tests] Build standing test suite — see [PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md](.project_documents/PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md).
   - [x] Document the eleven existing `scripts/test-*.js` suites plus backend tests as the preserved baseline.
   - [x] Migrate backend tests from `unittest` to pytest: convert `test_health.py` and `test_backend_contract.py`, add pytest deps, switch root `test`/`test:backend-contract` scripts to `python3 -m pytest code/backend/tests -v`.
   - [x] Add `code/backend/tests/conftest.py` with temp SQLite DB, seeded API key, and FastAPI `TestClient` fixtures.
@@ -85,19 +85,25 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Add `code/frontend/tests/settings.test.jsx`: key actions, provider key save + test connection, cache stats and purge.
   - [x] Add `code/frontend/tests/responsive.test.jsx`: mobile 320-576px and tablet 768-1024px layout behaviors.
   - [x] Register `test:frontend-dom` in root `package.json` and the `test` chain.
-  - [ ] Tick each covered `PENDING_TESTS.md` checklist item as its test lands; move any uncovered item to a later sprint with a note.
-  - [ ] Document how to add a new focused test in README or the directive.
-  - [ ] (validation: Backend) Run `python3 -m pytest code/backend/tests -v`.
-  - [ ] (validation: Frontend) Run `npm --prefix code/frontend test`.
-- [ ] [sprint:tests] (validation: Sprint) Run full `npm test`.
-- [ ] [sprint:tests] (validation: Sprint) Run full `npm test`.
+  - [x] Tick each covered `PENDING_TESTS.md` checklist item as its test lands; move any uncovered item to a later sprint with a note.
+  - [x] Document how to add a new focused test in README or the directive.
+  - [x] (validation: Backend) Run `python3 -m pytest code/backend/tests -v`.
+  - [x] (validation: Frontend) Run `npm --prefix code/frontend test`.
+- [x] [sprint:tests] (validation: Sprint) Run full `npm test`.
+- [x] [sprint:tests] (validation: Sprint) Run full `npm test`.
 
 ## Sprint: release prep
-- [ ] (plan) [sprint:release-prep] Verify production assets — see [PLAN-production-verification.md](.project_documents/PLAN-production-verification.md).
-  - `cd code/frontend && npm run build`.
-  - Promote with the documented injector; never raw `docker compose`.
-  - Confirm `metadatarr` healthy, served HTML/CSS/JS and `favicon.svg` match `code/frontend/dist`, and `/api/v1/auth/keys/status` responds through nginx.
-  - Mark source-changing tasks `[x]` only after these checks pass.
+- [x] [sprint:release-prep] Verify production assets — see [fully mapped plan](.project_documents/PLAN-sprint-release-prep-verify-production-assets-see-plan-production-verification-md.md) and source [production verification plan](.project_documents/PLAN-production-verification.md).
+  - [x] Run `cd code/frontend && npm run build`.
+  - [x] Tar dist into the project: `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .`.
+  - [x] Stage the tar for the injector: `cp .looparr/metadatarr-dist.tar /tmp/metadatarr-dist.tar`.
+  - [x] Inspect `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` before use.
+  - [x] Promote with that injector; never raw `docker compose`.
+  - [x] Confirm `metadatarr` healthy and running on promoted content.
+  - [x] Confirm served bundle name matches `code/frontend/dist`, and `favicon.svg` is served.
+  - [x] Confirm `/api/v1/auth/keys/status` responds through nginx.
+  - [x] Record exact commands and results in `.project_documents/PROGRESS.md`.
+  - [x] On failure: repair source, rebuild, re-inject, re-verify; mark `[x]` only after evidence recorded.
 - [ ] (plan) [sprint:release-prep] Write handoff and scoped file list.
 
 ## Release backlog — steps 9-12 (after all sprints)
