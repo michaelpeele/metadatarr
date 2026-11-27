@@ -79,12 +79,12 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Add `test_runtime_settings.py`: GET/PATCH, masked `tmdb_api_key`, cache cleanup `deleted_count`, purge and purge-by-type, TTL expiry.
   - [x] Add `test_runtime_metadata.py` with stubbed TMDB service: search cache miss vs hit, movie/TV/season/episode detail caching, image proxy content-type.
   - [x] Register `test:backend-runtime` in root `package.json` and the `test` chain.
-  - [ ] Add Vitest + jsdom + Testing Library to `code/frontend` with `vitest.config.js` and `tests/setup.js`.
-  - [ ] Add `code/frontend/tests/key-flows.test.jsx`: generate/rotate/revoke/validate, invalid key rejected, 401 clears to setup.
-  - [ ] Add `code/frontend/tests/poster-grid.test.jsx`: All/Matched/Unmatched + type + source filters, unmatch, error/retry.
-  - [ ] Add `code/frontend/tests/settings.test.jsx`: key actions, provider key save + test connection, cache stats and purge.
-  - [ ] Add `code/frontend/tests/responsive.test.jsx`: mobile 320-576px and tablet 768-1024px layout behaviors.
-  - [ ] Register `test:frontend-dom` in root `package.json` and the `test` chain.
+  - [x] Add Vitest + jsdom + Testing Library to `code/frontend` with `vitest.config.js` and `tests/setup.js`.
+  - [x] Add `code/frontend/tests/key-flows.test.jsx`: generate/rotate/revoke/validate, invalid key rejected, 401 clears to setup.
+  - [x] Add `code/frontend/tests/poster-grid.test.jsx`: All/Matched/Unmatched + type + source filters, unmatch, error/retry.
+  - [x] Add `code/frontend/tests/settings.test.jsx`: key actions, provider key save + test connection, cache stats and purge.
+  - [x] Add `code/frontend/tests/responsive.test.jsx`: mobile 320-576px and tablet 768-1024px layout behaviors.
+  - [x] Register `test:frontend-dom` in root `package.json` and the `test` chain.
   - [ ] Tick each covered `PENDING_TESTS.md` checklist item as its test lands; move any uncovered item to a later sprint with a note.
   - [ ] Document how to add a new focused test in README or the directive.
   - [ ] (validation: Backend) Run `python3 -m pytest code/backend/tests -v`.
