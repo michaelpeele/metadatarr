@@ -27,7 +27,7 @@ assert.match(sections.at(-1), /^Release backlog — steps 9-12 \(after all sprin
 
 const backlog = sections.at(-1)
 const backlogTasks = backlog.split('\n').filter((line) => line.startsWith('- [ ] (plan) [sprint:release]'))
-assert.equal(backlogTasks.length, 3, `expected three remaining release backlog plan tasks, found ${backlogTasks.length}`)
+assert.equal(backlogTasks.length, 0, `expected zero remaining release backlog plan tasks, found ${backlogTasks.length}`)
 assert.match(backlog, /GitHub repo `michaelpeele\/metadatarr`/)
 assert.match(backlog, /multiarch Docker image/)
 assert.match(backlog, /Looparr/)

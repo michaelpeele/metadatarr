@@ -143,7 +143,7 @@ Alpha gate: do not start this section before sprints above are complete and prod
 - [x] GET the MetaDatarr project after PATCH and confirm both values persisted exactly.
 - [x] Run `node scripts/test-plan-links.js`; leave rendered button verification to step 12.
 - [x] (plan) [sprint:release] Verify Looparr card icon and both buttons — see [fully mapped plan](.project_documents/PLAN-sprint-release-verify-looparr-card-icon-and-both-buttons-see-plan-looparr-card-i.md) and source [card icon plan](.project_documents/PLAN-looparr-card-icon.md).
-- [ ] (plan) [sprint:release] Execute the step 12 verification: confirm the icon file locations, the stored button URLs, and curl both generated links; record evidence and tick the subtasks below.
+- [x] (plan) [sprint:release] Execute the step 12 verification: confirm the icon file locations, the stored button URLs, and curl both generated links; record evidence and tick the subtasks below.
 - [x] Verify icon file locations: `code/frontend/public/favicon.svg` and `code/frontend/dist/favicon.svg` exist, and both `index.html` files reference `/favicon.svg` (file-presence evidence only; no hash, no browser check).
 - [x] Verify survivability read-only: `code/frontend/vite.config.js` keeps the default `publicDir` (build copies `public/` into `dist/`) and `code/Dockerfile` copies `/frontend/dist` to `/var/www/html`; do not run a rebuild or promotion.
 - [x] GET `http://127.0.0.1:4188/api/state` and confirm the MetaDatarr project still stores `githubRepoUrl` = `https://github.com/michaelpeele/metadatarr` and `dockerRepoUrl` = `https://github.com/users/michaelpeele/packages/container/package/metadatarr`.

@@ -332,3 +332,17 @@ Current work follows root [plan.md](../plan.md):
 - [x] `node scripts/test-plan-links.js` passes after ticking the step 12 subtasks; the parent `(plan)` line stays unchecked as the one remaining release backlog marker.
 
 **Result:** All step 12 criteria pass; nothing left unchecked for cause. No application code changed.
+
+---
+
+## Session — Release sprint complete: step 12 parent ticked (2026-11-27)
+
+**Goal:** Finalize the release backlog — tick the step 12 parent task in `plan.md` and update `scripts/test-plan-links.js` so the suite reflects a fully completed release section.
+
+**Done:**
+- [x] Ticked the step 12 parent line in `plan.md` (`- [ ]` → `- [x]`, text otherwise byte-identical); no other line changed. No line starting with `- [ ] (plan) [sprint:release]` remains.
+- [x] Updated `scripts/test-plan-links.js` backlog assertion from 1 to 0 remaining release backlog `(plan)` tasks (message now "expected zero remaining release backlog plan tasks"); all other assertions unchanged.
+- [x] Verification evidence reference: session "Step 12 verification: Looparr card icon and both buttons" above — both `favicon.svg` files exist, both `index.html` files reference `/favicon.svg`, `vite.config.js` keeps the default `publicDir`, `code/Dockerfile:34` copies `/frontend/dist` to `/var/www/html`, the Looparr API on `127.0.0.1:4188` stores both MetaDatarr button URLs, and both URLs return HTTP 200 via `curl -L`.
+- [x] `node scripts/test-plan-links.js` passes with the 0-count assertion in place; full `npm test` passes (node tests, 40 backend pytest, 15 frontend vitest).
+
+**Result:** Release sprint fully complete — every `[sprint:release]` task ticked. No application code changed.
