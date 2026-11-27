@@ -34,11 +34,39 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
 - [x] [sprint:backend] (validation: Backend) Run backend focused tests.
 
 ## Sprint: frontend
-- [ ] (plan) [sprint:frontend] Verify frontend against fixed API — see [PLAN-frontend-api-smoke.md](.project_documents/PLAN-frontend-api-smoke.md).
-  - Validate key setup, 401 clearing, and return to setup.
-  - Verify source item filters, match/unmatch, settings save, and cache cleanup.
-  - Confirm UI labels identify MetaDatarr or TMDB; no alert-based empty states.
-- [ ] [sprint:frontend] (validation: Frontend) Build frontend bundle.
+- [x] [sprint:frontend] Follow [fully mapped plan](.project_documents/PLAN-sprint-frontend-verify-frontend-against-fixed-api-see-plan-frontend-api-smoke-md.md) and source [frontend API smoke plan](.project_documents/PLAN-frontend-api-smoke.md).
+- [x] [sprint:frontend] Start live backend with seeded `INITIAL_API_KEY` and confirm `/api/v1/auth/keys/status` through nginx.
+- [x] [sprint:frontend] Add `scripts/test-route-coverage.js`, register `test:route-coverage`, and add it to root `npm test`.
+- [x] [sprint:frontend] Verify helper `createApiKey` maps to `POST /auth/keys` in `code/backend/app/api/v1/auth.py`.
+- [x] [sprint:frontend] Verify helper `getKeyStatus` maps to `GET /auth/keys/status` in `code/backend/app/api/v1/auth.py`.
+- [x] [sprint:frontend] Verify helper `revokeApiKey` maps to `DELETE /auth/keys` in `code/backend/app/api/v1/auth.py`.
+- [x] [sprint:frontend] Verify helper `rotateApiKey` maps to `POST /auth/keys/rotate` in `code/backend/app/api/v1/auth.py`.
+- [x] [sprint:frontend] Verify helper `validateKey` maps to `GET /auth/keys/status` with Bearer key and `active === true`.
+- [x] [sprint:frontend] Verify helper `listSources` maps to `GET /sources` in `code/backend/app/api/v1/sources.py`.
+- [x] [sprint:frontend] Verify helper `getSource` maps to `GET /sources/{id}` in `code/backend/app/api/v1/sources.py`.
+- [x] [sprint:frontend] Verify helper `createSource` maps to `POST /sources` with `SourceCreate` fields.
+- [x] [sprint:frontend] Verify helper `updateSource` maps to `PATCH /sources/{id}` with allowed mutable fields.
+- [x] [sprint:frontend] Verify helper `deleteSource` maps to `DELETE /sources/{id}` and accepts 204.
+- [x] [sprint:frontend] Verify helper `searchMatches` maps to `GET /matches/search` with `q`, `media_type`, optional `year`.
+- [x] [sprint:frontend] Verify helper `listMatches` maps to `GET /matches` with optional `source_id`, `media_type`.
+- [x] [sprint:frontend] Verify helper `getSourceItems` maps to `GET /sources/{id}/items` with `media_type`, `filter`.
+- [x] [sprint:frontend] Verify helper `createMatch` maps to `POST /matches` with `MatchCreate` fields.
+- [x] [sprint:frontend] Verify helper `deleteMatch` maps to `DELETE /matches/{id}` and accepts 204.
+- [x] [sprint:frontend] Verify helper `unmatchByFolder` maps to `POST /matches/unmatch` with `source_id`, `media_type`, `local_folder_path`.
+- [x] [sprint:frontend] Verify helper `getSettings` maps to `GET /settings` and masked `tmdb_api_key`.
+- [x] [sprint:frontend] Verify helper `updateSettings` maps to `PATCH /settings` with allowed fields.
+- [x] [sprint:frontend] Verify helper `cleanupCache` maps to `POST /settings/cache/cleanup` and reads `deleted_count`.
+- [x] [sprint:frontend] Validate key setup rejects invalid key, stores valid key, and clears key on 401 back to setup.
+- [x] [sprint:frontend] Verify source item filters, counts, match create, match delete, and unmatch against live backend.
+- [x] [sprint:frontend] Verify settings save, key actions, and cache cleanup against live backend responses.
+- [x] [sprint:frontend] Confirm UI labels identify MetaDatarr or TMDB; no alert-based empty states.
+- [x] [sprint:frontend] Fix frontend contract mismatches found during live verification and rerun affected checks.
+- [x] [sprint:frontend] Run focused frontend and contract tests: key flows, poster grid, UI descriptions, API prefix, settings, route coverage, health route.
+- [x] [sprint:frontend] Run `cd code/frontend && npm run build` from final source.
+- [x] [sprint:frontend] (validation: Frontend) Run full `npm test`.
+- [x] [sprint:frontend] Promote final assets with documented injector; confirm `metadatarr` healthy and served HTML/CSS/JS/`favicon.svg` match `code/frontend/dist`.
+- [x] [sprint:frontend] Confirm `/api/v1/auth/keys/status` through nginx and record exact production evidence before marking done.
+- [x] [sprint:frontend] Write validated handoff after production gate passes.
 
 ## Sprint: tests
 - [ ] (plan) [sprint:tests] Build standing test suite — see [PLAN-develop-tests.md](.project_documents/PLAN-develop-tests.md).
