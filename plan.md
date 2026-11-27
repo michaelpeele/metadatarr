@@ -26,8 +26,8 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
 - [x] [sprint:backend] Fix API contract drift — see [PLAN-sprint-backend-fix-api-contract-drift-see-plan-api-contract-md-project-documents.md](.project_documents/PLAN-sprint-backend-fix-api-contract-drift-see-plan-api-contract-md-project-documents.md).
   - [x] Update `code/README.md` source-register example to `name`/`source_type`/`base_path`.
   - [x] Update `code/README.md` search example to `q=` with `media_type`.
-  - [ ] Update `code/README.md` match-create body to `MatchCreate` fields.
-  - [ ] Fix `code/README.md` auth routes to `POST /v1/auth/keys/rotate` and `DELETE /v1/auth/keys`.
+  - [x] Update `code/README.md` match-create body to `MatchCreate` fields.
+  - [x] Fix `code/README.md` auth routes to `POST /v1/auth/keys/rotate` and `DELETE /v1/auth/keys`.
   - [ ] Create `code/backend/tests/test_health.py` asserting sole `/health` and no `api/health.py`.
   - [ ] Verify `code/frontend/src/api.js` uses `PATCH` for source and settings (no change).
   - [ ] Run `npm test` and confirm the standing suite passes.
