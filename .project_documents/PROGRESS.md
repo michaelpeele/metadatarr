@@ -16,6 +16,8 @@
 
 **Remote:** `https://github.com/michaelpeele/metadatarr` (public, lowercase). Tag: `v1.0`.
 
+**Pushed:** `main` fast-forwarded to the 9a tip and pushed; `v1.0` tagged on `main` and pushed. Verified with `git remote -v`, `git log origin/main`, `git tag`, and `git ls-remote --tags origin` (all show the lowercase repo, `main`, and `v1.0`).
+
 ---
 
 ## Session 5 — Release step 9: plan write, checklist and handoff (2026-11-27)
