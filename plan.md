@@ -129,6 +129,12 @@ Alpha gate: do not start this section before sprints above are complete and prod
   - [x] Push `main`; tag `v1.0` on `main`; push the tag.
   - [x] Verify `git remote -v`, `git log origin/main`, `git tag`, and `git ls-remote --tags origin` show the lowercase repo and `v1.0` pushed.
   - [x] Record remote URL and tag in the handoff and `.project_documents/PROGRESS.md`.
-- [ ] (plan) [sprint:release] Publish multiarch Docker image — see [PLAN-multiarch-docker.md](.project_documents/PLAN-multiarch-docker.md).
+- [x] [sprint:release] Publish multiarch Docker image — see [fully mapped plan](.project_documents/PLAN-sprint-release-publish-multiarch-docker-image-see-plan-multiarch-docker-md-proje.md) and source [multiarch Docker plan](.project_documents/PLAN-multiarch-docker.md).
+  - [x] Add `.github/workflows/docker-publish.yml` ported from `~/ai-project/looparr/.github/workflows/docker-publish.yml`: image `ghcr.io/michaelpeele/metadatarr`, `linux/amd64` on `ubuntu-latest` + `linux/arm64` on `ubuntu-24.04-arm`, triggers `v*` tags + `workflow_dispatch` (input tag, default `v1.0`), tags = exact ref tag + `latest` only (no semver/SHA aliases), MetaDatarr OCI labels, build `context: code` for `code/Dockerfile`, push-by-digest with GHA cache, merge job via `docker buildx imagetools create` and inspect grepping both platforms.
+  - [x] Validate the workflow YAML parses; run `node scripts/test-plan-links.js` and `npm test`; commit and push to `main` (install/authenticate `gh` if needed).
+  - [x] Publish the image for the existing tag: `gh workflow run docker-publish.yml -f tag=v1.0` and watch the run to green; on arm64 failure, apply and record `code/Dockerfile` changes (pre-authorized) and re-run.
+  - [x] Verify `docker buildx imagetools inspect ghcr.io/michaelpeele/metadatarr:v1.0` lists `linux/amd64` and `linux/arm64`, and `latest` exists.
+  - [x] Make the GHCR package public and confirm an anonymous `docker pull` works.
+  - [x] Add the workflow status badge, `docker pull` command, and package link to root `README.md`; commit and record evidence in `.project_documents/PROGRESS.md`.
 - [ ] (plan) [sprint:release] Link GitHub repo and Docker package in Looparr — see [PLAN-looparr-links.md](.project_documents/PLAN-looparr-links.md).
 - [ ] (plan) [sprint:release] Verify Looparr card icon and both buttons — see [PLAN-looparr-card-icon.md](.project_documents/PLAN-looparr-card-icon.md).

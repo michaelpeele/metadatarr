@@ -4,6 +4,33 @@
 
 ---
 
+## Session 7 — Release step 10: publish multiarch Docker image (2026-11-27)
+
+**Goal:** Looparr implementation of release step 10 — add a multiarch publish workflow, publish `ghcr.io/michaelpeele/metadatarr:v1.0` and `:latest` for `linux/amd64` + `linux/arm64`, make the GHCR package public, verify anonymous pull, update root `README.md`, and tick the step-10 checklist.
+
+**Workflow commit:** `63b5a376e8460d58302b0f83edc6fdb1f6b5a0f4` — `ci(release): add multiarch Docker publish workflow` (`.github/workflows/docker-publish.yml`, ported from the Looparr template; image literal `ghcr.io/michaelpeele/metadatarr`, `context: code`, dispatch default `v1.0`, MetaDatarr OCI labels, ref tag + `latest` only, push-by-digest + GHA cache, merge via `docker buildx imagetools create` with both-platform grep).
+
+**Publish run:** https://github.com/michaelpeele/metadatarr/actions/runs/46064071753 — `gh run watch --exit-status` reached green (exit 0). Jobs: `build-amd64` ✓ (1m3s), `build-arm64` ✓ (1m2s), `merge` ✓ (22s). Triggered with `gh workflow run docker-publish.yml -f tag=v1.0` (the `v1.0` tag predates the workflow, so no force-retag).
+
+**Dockerfile change:** none — both native runners built successfully; `code/Dockerfile` untouched.
+
+**Manifest verification (`docker buildx imagetools inspect`):**
+- `ghcr.io/michaelpeele/metadatarr:v1.0` — index digest `sha256:38f23baf…7e41de4`; platforms `linux/arm64` (`sha256:b3880946…`), `linux/amd64` (`sha256:e8a0cbcf…`), plus attestation manifests (`unknown/unknown`).
+- `ghcr.io/michaelpeele/metadatarr:latest` — same index digest `sha256:38f23baf…7e41de4`; same `linux/amd64` + `linux/arm64` manifests.
+- Both tags resolve to the same multiarch index; no semver aliases or SHA tags were produced (only `v1.0` and `latest`).
+
+**Package visibility:** public. The unauthenticated package page https://github.com/michaelpeele/metadatarr/pkgs/container/metadatarr renders `metadatarr · latest · Public` with tags `latest` and `v1.0` and both platforms. `gh api /user/packages/container/metadatarr` returned HTTP 403 (`read:packages` scope missing) and the PATCH returned 404; the stored OAuth token has scopes `gist, read:org, repo, workflow` and `gh auth refresh` requires interactive device-flow browser authorization, so the API visibility read could not be completed in this headless session. Public status is instead confirmed by the unauthenticated web page and anonymous pulls below.
+
+**Anonymous pull (after `docker logout ghcr.io`, no `~/.docker/config.json`):**
+- `docker pull ghcr.io/michaelpeele/metadatarr:v1.0` → `Status: Downloaded newer image` (exit 0).
+- `docker pull ghcr.io/michaelpeele/metadatarr:latest` → `Status: Downloaded newer image` (exit 0).
+
+**Tests:** `python3` YAML parse of the workflow OK; `git diff --check` clean; `node scripts/test-plan-links.js` → `plan link tests passed`; `npm test` → 40 backend pytest passed + 15 frontend Vitest passed.
+
+**Next:** release backlog steps 11-12 (link repo/package in Looparr, verify card icon/buttons).
+
+---
+
 ## Session 6 — Release 9a/9: stage outstanding changes, create repo, tag v1.0 (2026-11-27)
 
 **Goal:** Looparr implementation of release step 9a (stage + commit) then step 9 (GitHub repo, push, tag).
@@ -273,3 +300,19 @@ Current work follows root [plan.md](../plan.md):
 - [x] `node scripts/test-plan-links.js` and `node scripts/test-workflow.js` pass. No application code changed.
 
 **Next:** Phase 9a — stage and commit, then create `michaelpeele/metadatarr` (public) and push `main` + `v1.0`.
+
+---
+
+## Session — Plan write: release 10, multiarch Docker (2026-11-27)
+
+**Goal:** Map the release multiarch Docker publish task into an executable plan.
+
+**Done:**
+- [x] Wrote `.project_documents/PLAN-sprint-release-publish-multiarch-docker-image-see-plan-multiarch-docker-md-proje.md` (design, file map, steps, tests, acceptance, risks).
+- [x] Replaced the `(plan)` step-10 line in `plan.md` with 5 concrete checklist tasks; applied answers: workflow source `~/ai-project/looparr/.github/workflows/docker-publish.yml`, publish now via `workflow_dispatch` tag `v1.0` (tag predates the workflow), ref tag + `latest` only, public package, README badge + pull command + package link, `code/Dockerfile` edits pre-authorized.
+- [x] Key adaptation identified: build `context: code` because `code/Dockerfile` is not at the repo root.
+- [x] Updated `scripts/test-plan-links.js` backlog assertion (3→2 `(plan)` tasks).
+- [x] Drafted handoff to `.looparr/next_prompt.handoff.tmp`; `node /app/scripts/validate-handoff.js` clean; moved to `.looparr/next_prompt.txt`.
+- [x] `node scripts/test-plan-links.js` and `npm test` pass. No application code changed.
+
+**Next:** Implementation phase — add the workflow, publish `v1.0` to GHCR, flip package to public, update README.
