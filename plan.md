@@ -31,7 +31,7 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Create `code/backend/tests/test_health.py` asserting sole `/health` and no `api/health.py`.
   - [x] Verify `code/frontend/src/api.js` uses `PATCH` for source and settings (no change).
   - [x] Run `npm test` and confirm the standing suite passes.
-- [ ] [sprint:backend] (validation: Backend) Run backend focused tests.
+- [x] [sprint:backend] (validation: Backend) Run backend focused tests.
 
 ## Sprint: frontend
 - [ ] (plan) [sprint:frontend] Verify frontend against fixed API — see [PLAN-frontend-api-smoke.md](.project_documents/PLAN-frontend-api-smoke.md).
