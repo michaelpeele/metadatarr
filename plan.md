@@ -136,5 +136,16 @@ Alpha gate: do not start this section before sprints above are complete and prod
   - [x] Verify `docker buildx imagetools inspect ghcr.io/michaelpeele/metadatarr:v1.0` lists `linux/amd64` and `linux/arm64`, and `latest` exists.
   - [x] Make the GHCR package public and confirm an anonymous `docker pull` works.
   - [x] Add the workflow status badge, `docker pull` command, and package link to root `README.md`; commit and record evidence in `.project_documents/PROGRESS.md`.
-- [ ] (plan) [sprint:release] Link GitHub repo and Docker package in Looparr — see [PLAN-looparr-links.md](.project_documents/PLAN-looparr-links.md).
-- [ ] (plan) [sprint:release] Verify Looparr card icon and both buttons — see [PLAN-looparr-card-icon.md](.project_documents/PLAN-looparr-card-icon.md).
+- [x] [sprint:release] Link GitHub repo and Docker package in Looparr — see [fully mapped plan](.project_documents/PLAN-sprint-release-link-github-repo-and-docker-package-in-looparr-see-plan-looparr-l.md) and source [Looparr links plan](.project_documents/PLAN-looparr-links.md).
+- [x] (plan) [sprint:release] Inspect existing linked Looparr projects through the API and record the stored form of `githubRepoUrl` and `dockerRepoUrl`.
+- [x] Locate the MetaDatarr project record and capture its project ID and current link fields.
+- [x] PATCH only `githubRepoUrl` (`https://github.com/michaelpeele/metadatarr`) and `dockerRepoUrl` (linked-repo convention for `ghcr.io/michaelpeele/metadatarr`) through the Looparr API.
+- [x] GET the MetaDatarr project after PATCH and confirm both values persisted exactly.
+- [x] Run `node scripts/test-plan-links.js`; leave rendered button verification to step 12.
+- [x] (plan) [sprint:release] Verify Looparr card icon and both buttons — see [fully mapped plan](.project_documents/PLAN-sprint-release-verify-looparr-card-icon-and-both-buttons-see-plan-looparr-card-i.md) and source [card icon plan](.project_documents/PLAN-looparr-card-icon.md).
+- [ ] (plan) [sprint:release] Execute the step 12 verification: confirm the icon file locations, the stored button URLs, and curl both generated links; record evidence and tick the subtasks below.
+- [x] Verify icon file locations: `code/frontend/public/favicon.svg` and `code/frontend/dist/favicon.svg` exist, and both `index.html` files reference `/favicon.svg` (file-presence evidence only; no hash, no browser check).
+- [x] Verify survivability read-only: `code/frontend/vite.config.js` keeps the default `publicDir` (build copies `public/` into `dist/`) and `code/Dockerfile` copies `/frontend/dist` to `/var/www/html`; do not run a rebuild or promotion.
+- [x] GET `http://127.0.0.1:4188/api/state` and confirm the MetaDatarr project still stores `githubRepoUrl` = `https://github.com/michaelpeele/metadatarr` and `dockerRepoUrl` = `https://github.com/users/michaelpeele/packages/container/package/metadatarr`.
+- [x] curl the GitHub repo URL and the Docker package-page URL (`curl -L`, record HTTP status; expected 200) and record the evidence; report and leave unchecked anything that fails — no fixes in this step.
+- [x] Run `node scripts/test-plan-links.js` after the plan edit; append the recorded evidence to `PROGRESS.md`.

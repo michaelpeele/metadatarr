@@ -316,3 +316,19 @@ Current work follows root [plan.md](../plan.md):
 - [x] `node scripts/test-plan-links.js` and `npm test` pass. No application code changed.
 
 **Next:** Implementation phase — add the workflow, publish `v1.0` to GHCR, flip package to public, update README.
+
+---
+
+## Session — Step 12 verification: Looparr card icon and both buttons (2026-11-27)
+
+**Goal:** Execute the step 12 verification per [PLAN-sprint-release-verify-looparr-card-icon-and-both-buttons-see-plan-looparr-card-i.md](PLAN-sprint-release-verify-looparr-card-icon-and-both-buttons-see-plan-looparr-card-i.md). Read-only: no rebuild, no promotion, no Looparr config edits.
+
+**Evidence:**
+- [x] Icon files: `code/frontend/public/favicon.svg` and `code/frontend/dist/favicon.svg` both exist (1209 bytes each); `code/frontend/index.html:5` and `code/frontend/dist/index.html:5` both reference `/favicon.svg`.
+- [x] Survivability (read-only): `code/frontend/vite.config.js` contains no `publicDir` override, so a vite build copies `public/` into `dist/`; `code/Dockerfile:34` copies `--from=frontend-build /frontend/dist /var/www/html` in the image stage, so promotion preserves the icon. No rebuild or promotion executed.
+- [x] Looparr API `GET http://127.0.0.1:4188/api/state` returned HTTP 200; the MetaDatarr project (id `c58e8274-775a-4660-98f7-f5c137e5d783`) still stores `githubRepoUrl` = `https://github.com/michaelpeele/metadatarr` and `dockerRepoUrl` = `https://github.com/users/michaelpeele/packages/container/package/metadatarr`.
+- [x] `curl -sS -o /dev/null -w "%{http_code}" -L https://github.com/michaelpeele/metadatarr` → HTTP 200.
+- [x] `curl -sS -o /dev/null -w "%{http_code}" -L https://github.com/users/michaelpeele/packages/container/package/metadatarr` → HTTP 200.
+- [x] `node scripts/test-plan-links.js` passes after ticking the step 12 subtasks; the parent `(plan)` line stays unchecked as the one remaining release backlog marker.
+
+**Result:** All step 12 criteria pass; nothing left unchecked for cause. No application code changed.
