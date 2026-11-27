@@ -69,10 +69,27 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
 - [x] [sprint:frontend] Write validated handoff after production gate passes.
 
 ## Sprint: tests
-- [ ] (plan) [sprint:tests] Build standing test suite — see [PLAN-develop-tests.md](.project_documents/PLAN-develop-tests.md).
-  - Add one focused script per concern; register each in root `npm test`.
-  - Cover plan links, icon, API contract, key flows, poster grid, UI descriptions, workflow, production gate, and backend contract.
-  - Use `scripts/test-<concern>.js` and `code/backend/tests/test_<concern>.py`.
+- [ ] [sprint:tests] Build standing test suite — see [PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md](.project_documents/PLAN-sprint-tests-build-standing-test-suite-see-plan-develop-tests-md-project-documen.md).
+  - [x] Document the eleven existing `scripts/test-*.js` suites plus backend tests as the preserved baseline.
+  - [x] Migrate backend tests from `unittest` to pytest: convert `test_health.py` and `test_backend_contract.py`, add pytest deps, switch root `test`/`test:backend-contract` scripts to `python3 -m pytest code/backend/tests -v`.
+  - [ ] Add `code/backend/tests/conftest.py` with temp SQLite DB, seeded API key, and FastAPI `TestClient` fixtures.
+  - [ ] Add `test_runtime_auth.py`: 401 without key, 401 revoked key, rotate invalidates old key, key masking.
+  - [ ] Add `test_runtime_sources.py`: source CRUD, items endpoint, filters, register-then-items runtime flow.
+  - [ ] Add `test_runtime_matches.py`: match create/delete, unmatch, duplicate match prevention, list filters.
+  - [ ] Add `test_runtime_settings.py`: GET/PATCH, masked `tmdb_api_key`, cache cleanup `deleted_count`, purge and purge-by-type, TTL expiry.
+  - [ ] Add `test_runtime_metadata.py` with stubbed TMDB service: search cache miss vs hit, movie/TV/season/episode detail caching, image proxy content-type.
+  - [ ] Register `test:backend-runtime` in root `package.json` and the `test` chain.
+  - [ ] Add Vitest + jsdom + Testing Library to `code/frontend` with `vitest.config.js` and `tests/setup.js`.
+  - [ ] Add `code/frontend/tests/key-flows.test.jsx`: generate/rotate/revoke/validate, invalid key rejected, 401 clears to setup.
+  - [ ] Add `code/frontend/tests/poster-grid.test.jsx`: All/Matched/Unmatched + type + source filters, unmatch, error/retry.
+  - [ ] Add `code/frontend/tests/settings.test.jsx`: key actions, provider key save + test connection, cache stats and purge.
+  - [ ] Add `code/frontend/tests/responsive.test.jsx`: mobile 320-576px and tablet 768-1024px layout behaviors.
+  - [ ] Register `test:frontend-dom` in root `package.json` and the `test` chain.
+  - [ ] Tick each covered `PENDING_TESTS.md` checklist item as its test lands; move any uncovered item to a later sprint with a note.
+  - [ ] Document how to add a new focused test in README or the directive.
+  - [ ] (validation: Backend) Run `python3 -m pytest code/backend/tests -v`.
+  - [ ] (validation: Frontend) Run `npm --prefix code/frontend test`.
+- [ ] [sprint:tests] (validation: Sprint) Run full `npm test`.
 - [ ] [sprint:tests] (validation: Sprint) Run full `npm test`.
 
 ## Sprint: release prep
