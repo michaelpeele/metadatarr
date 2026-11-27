@@ -1,0 +1,16 @@
+node_modules/
+code/frontend/node_modules/
+code/frontend/dist/
+code/backend/venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+data/
+code/backend/data/
+.DS_Store
+.playwright-mcp/
+screenshots/
+.looparr/
+code/tailscale-data/

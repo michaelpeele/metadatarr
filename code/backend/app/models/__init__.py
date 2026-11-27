@@ -1,0 +1,92 @@
+from sqlalchemy import (
+    Column, Integer, String, Text, DateTime, Boolean, Index, ForeignKey, UniqueConstraint
+)
+from sqlalchemy.orm import relationship, declarative_base
+from datetime import datetime
+from typing import Optional
+
+Base = declarative_base()
+
+class Setting(Base):
+    __tablename__ = "settings"
+    
+    key = Column(String(100), primary_key=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class ApiKey(Base):
+    __tablename__ = "api_keys"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    key_hash = Column(String(255), nullable=False, unique=True)
+    key_prefix = Column(String(16), nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    revoked_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+
+class CachedMetadata(Base):
+    __tablename__ = "cached_metadata"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    media_type = Column(String(10), nullable=False)  # 'movie' or 'tv'
+    tmdb_id = Column(Integer, nullable=False)
+    provider = Column(String(20), nullable=False, default='tmdb')
+    raw_json = Column(Text, nullable=False)
+    fetched_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    
+    __table_args__ = (
+        UniqueConstraint('media_type', 'tmdb_id', 'provider', name='uq_cached_metadata'),
+        Index('ix_cached_metadata_expires', 'expires_at'),
+    )
+
+class CachedImage(Base):
+    __tablename__ = "cached_images"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    image_path = Column(String(500), nullable=False, unique=True)  # TMDB path like /xBHvZcjRiWyobQ9kxBhO6B2dtRI.jpg
+    provider = Column(String(20), nullable=False, default='tmdb')
+    content_type = Column(String(50), nullable=False)  # 'image/jpeg', 'image/webp'
+    file_size = Column(Integer, nullable=False)
+    file_path = Column(String(500), nullable=False)  # Local filesystem path
+    fetched_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    
+    __table_args__ = (
+        Index('ix_cached_images_expires', 'expires_at'),
+    )
+
+class ManualMatch(Base):
+    __tablename__ = "manual_matches"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    source_id = Column(Integer, ForeignKey('registered_sources.id', ondelete='CASCADE'), nullable=False)
+    media_type = Column(String(10), nullable=False)  # 'movie' or 'tv'
+    local_title = Column(String(500), nullable=False)
+    local_year = Column(Integer, nullable=True)
+    local_folder_path = Column(String(1000), nullable=False)
+    tmdb_id = Column(Integer, nullable=False)
+    matched_at = Column(DateTime, default=datetime.utcnow)
+    matched_by = Column(String(100), nullable=True)  # 'ui' or 'api'
+    
+    __table_args__ = (
+        UniqueConstraint('source_id', 'media_type', 'local_folder_path', name='uq_manual_match'),
+        Index('ix_manual_matches_tmdb', 'tmdb_id'),
+    )
+    
+    source = relationship("RegisteredSource", back_populates="matches")
+
+class RegisteredSource(Base):
+    __tablename__ = "registered_sources"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(200), nullable=False, unique=True)
+    source_type = Column(String(50), nullable=False)  # 'curatarr', 'splitarr', 'manual'
+    base_path = Column(String(1000), nullable=False)  # Container path to media root
+    host_path = Column(String(1000), nullable=True)   # Host path for path translation
+    is_active = Column(Boolean, default=True, nullable=False)
+    registered_at = Column(DateTime, default=datetime.utcnow)
+    last_scanned_at = Column(DateTime, nullable=True)
+    
+    matches = relationship("ManualMatch", back_populates="source", cascade="all, delete-orphan")

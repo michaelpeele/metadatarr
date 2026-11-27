@@ -158,6 +158,38 @@ If you want to access MetaDatarr without Tailscale (e.g., local network access o
 - Using a separate reverse proxy with HTTPS
 - Implementing basic auth or additional security measures
 
+## Testing
+
+Tests are split into three layers:
+
+- `scripts/test-<concern>.js` — static/offline root checks for source contracts, assets, and workflows.
+- `code/backend/tests/test_<concern>.py` — pytest suites for backend contracts and runtime behavior. Runtime suites use a temp SQLite DB and stub the TMDB provider.
+- `code/frontend/tests/<concern>.test.jsx` — Vitest + jsdom suites that render real components and stub `fetch`/`localStorage`.
+
+To add a focused test:
+
+1. Create the file with the matching naming convention:
+   - Root concern: `scripts/test-<concern>.js`
+   - Backend concern: `code/backend/tests/test_<concern>.py`
+   - Frontend concern: `code/frontend/tests/<concern>.test.jsx`
+2. Add a `test:<concern>` script to the root `package.json` that runs only that file or layer.
+3. Append `&& npm run test:<concern>` to the root `test` script after the relevant layer. Keep static checks first, backend runtime next, frontend DOM last.
+4. Keep tests offline and isolated. Use temp directories, temp SQLite databases, and stubbed provider/fetch boundaries. Never read `.env` secrets or write to production paths.
+5. Run the focused script first, then the full chain:
+
+```bash
+npm run test:<concern>
+npm test
+```
+
+Useful layer commands:
+
+```bash
+python3 -m pytest code/backend/tests -v
+python3 -m pytest code/backend/tests/test_runtime_*.py -v
+npm --prefix code/frontend test
+```
+
 ## Development
 
 Enable the `doctor` profile to run an AI agent with Docker access:

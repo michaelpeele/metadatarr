@@ -1,0 +1,116 @@
+import React, { useState, useEffect } from 'react'
+import { Database, Key, Server, Settings, Film, Tv, FolderOpen } from 'lucide-react'
+import SettingsPage from './pages/SettingsPage'
+import MatchesPage from './pages/MatchesPage'
+import SourcesPage from './pages/SourcesPage'
+import ApiKeySetup from './components/ApiKeySetup'
+import { getApiKey, setOnUnauthorized } from './api'
+
+function App() {
+  const [currentPage, setCurrentPage] = useState('matches')
+  const [health, setHealth] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [hasApiKey, setHasApiKey] = useState(false)
+
+  useEffect(() => {
+    checkApiKey()
+    checkHealth()
+    setOnUnauthorized(() => setHasApiKey(false))
+    return () => setOnUnauthorized(null)
+  }, [])
+
+  const checkApiKey = () => {
+    const apiKey = getApiKey()
+    setHasApiKey(!!apiKey)
+  }
+
+  const checkHealth = async () => {
+    try {
+      const res = await fetch('/api/health')
+      const data = await res.json()
+      setHealth(data)
+    } catch (err) {
+      console.error('Health check failed:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleApiKeySet = () => {
+    setHasApiKey(true)
+  }
+
+  if (!hasApiKey) {
+    return <ApiKeySetup onKeySet={handleApiKeySet} />
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100">
+      <header className="bg-slate-800 border-b border-slate-700">
+        <div className="max-w-7xl mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Database className="w-8 h-8 text-emerald-400" />
+              <div>
+                <h1 className="text-2xl font-bold">MetaDatarr</h1>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-sm text-slate-400">Phase 1 MVP</span>
+                  {health && (
+                    <div className="flex items-center gap-1">
+                      <div className="w-2 h-2 rounded-full bg-emerald-400"></div>
+                      <span className="text-xs text-emerald-400">Online</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <nav className="flex gap-2">
+              <button
+                onClick={() => setCurrentPage('matches')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'matches'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Film className="w-4 h-4" />
+                Matches
+              </button>
+              <button
+                onClick={() => setCurrentPage('sources')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'sources'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <FolderOpen className="w-4 h-4" />
+                Sources
+              </button>
+              <button
+                onClick={() => setCurrentPage('settings')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'settings'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                Settings
+              </button>
+            </nav>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 py-8">
+        {currentPage === 'matches' && <MatchesPage />}
+        {currentPage === 'sources' && <SourcesPage />}
+        {currentPage === 'settings' && <SettingsPage onApiKeyCleared={() => setHasApiKey(false)} />}
+      </main>
+    </div>
+  )
+}
+
+export default App

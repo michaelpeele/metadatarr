@@ -1,0 +1,217 @@
+"""Runtime coverage for settings, cache TTL, cleanup, and purge behavior."""
+
+from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy import delete, select, update
+
+from app.api.v1.settings import mask_api_key
+from app.models import CachedImage, CachedMetadata
+from app.services.metadata import CacheService
+
+
+def test_settings_defaults_and_masked_provider_key(client, auth_headers):
+    response = client.get("/v1/settings", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tmdb_api_key"] is None
+    assert body["cache_ttl_days"] == 30
+    assert body["image_cache_enabled"] is True
+
+
+def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_headers):
+    patched = client.patch(
+        "/v1/settings",
+        headers=auth_headers,
+        json={
+            "tmdb_api_key": "tmdb_abcdefghijklmnop",
+            "cache_ttl_days": 7,
+            "image_cache_enabled": False,
+        },
+    )
+
+    assert patched.status_code == 200
+    body = patched.json()
+    assert body["tmdb_api_key"] == "tmdb*************mnop"
+    assert body["cache_ttl_days"] == 7
+    assert body["image_cache_enabled"] is False
+
+    current = client.get("/v1/settings", headers=auth_headers)
+    assert current.status_code == 200
+    assert current.json() == body
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tmdb_api_key": ""},
+        {"cache_ttl_days": 0},
+        {"cache_ttl_days": 366},
+    ],
+)
+def test_settings_patch_validation(client, auth_headers, payload):
+    response = client.patch("/v1/settings", headers=auth_headers, json=payload)
+    assert response.status_code == 422
+
+
+def test_cache_cleanup_reports_deleted_expired_rows(client, auth_headers, run_db):
+    now = datetime.utcnow()
+
+    async def seed_cache(db):
+        db.add_all(
+            [
+                CachedMetadata(
+                    media_type="movie",
+                    tmdb_id=1,
+                    provider="tmdb",
+                    raw_json='{"tmdb_id": 1, "title": "Old"}',
+                    expires_at=now - timedelta(days=1),
+                ),
+                CachedMetadata(
+                    media_type="movie",
+                    tmdb_id=2,
+                    provider="tmdb",
+                    raw_json='{"tmdb_id": 2, "title": "Fresh"}',
+                    expires_at=now + timedelta(days=1),
+                ),
+                CachedImage(
+                    image_path="/old.jpg",
+                    provider="tmdb",
+                    content_type="image/jpeg",
+                    file_size=3,
+                    file_path="/tmp/old.jpg",
+                    expires_at=now - timedelta(hours=1),
+                ),
+                CachedImage(
+                    image_path="/fresh.jpg",
+                    provider="tmdb",
+                    content_type="image/jpeg",
+                    file_size=4,
+                    file_path="/tmp/fresh.jpg",
+                    expires_at=now + timedelta(hours=1),
+                ),
+            ]
+        )
+        await db.commit()
+
+    async def count_cache(db):
+        metadata_count = len((await db.execute(select(CachedMetadata))).scalars().all())
+        image_count = len((await db.execute(select(CachedImage))).scalars().all())
+        return metadata_count, image_count
+
+    run_db(seed_cache)
+    assert run_db(count_cache) == (2, 2)
+
+    response = client.post("/v1/settings/cache/cleanup", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["deleted_count"] == 2
+    assert run_db(count_cache) == (1, 1)
+
+
+def test_cache_ttl_expiry_and_hit_behavior(run_db):
+    async def exercise_ttl(db):
+        cache = CacheService(db)
+        await cache.set_ttl_days(2)
+        assert await cache.get_ttl_days() == 2
+
+        payload = {"tmdb_id": 1, "title": "Cached", "vote_average": 7.0, "vote_count": 3}
+        await cache.set_cached_metadata("movie", 1, "tmdb", payload)
+        assert await cache.get_cached_metadata("movie", 1) == payload
+
+        await db.execute(
+            update(CachedMetadata)
+            .where(
+                CachedMetadata.media_type == "movie",
+                CachedMetadata.tmdb_id == 1,
+                CachedMetadata.provider == "tmdb",
+            )
+            .values(expires_at=datetime.utcnow() - timedelta(seconds=1))
+        )
+        await db.commit()
+
+        assert await cache.get_cached_metadata("movie", 1) is None
+
+    run_db(exercise_ttl)
+
+
+def test_purge_clears_all_cached_metadata_and_images(run_db):
+    async def seed_and_purge(db):
+        db.add_all(
+            [
+                CachedMetadata(
+                    media_type="movie",
+                    tmdb_id=1,
+                    provider="tmdb",
+                    raw_json="{}",
+                    expires_at=datetime.utcnow() + timedelta(days=1),
+                ),
+                CachedMetadata(
+                    media_type="tv",
+                    tmdb_id=2,
+                    provider="tmdb",
+                    raw_json="{}",
+                    expires_at=datetime.utcnow() + timedelta(days=1),
+                ),
+                CachedImage(
+                    image_path="/one.jpg",
+                    provider="tmdb",
+                    content_type="image/jpeg",
+                    file_size=1,
+                    file_path="/tmp/one.jpg",
+                    expires_at=datetime.utcnow() + timedelta(days=1),
+                ),
+            ]
+        )
+        await db.commit()
+
+        metadata_result = await db.execute(delete(CachedMetadata))
+        image_result = await db.execute(delete(CachedImage))
+        await db.commit()
+
+        metadata_count = len((await db.execute(select(CachedMetadata))).scalars().all())
+        image_count = len((await db.execute(select(CachedImage))).scalars().all())
+        return metadata_result.rowcount, image_result.rowcount, metadata_count, image_count
+
+    assert run_db(seed_and_purge) == (2, 1, 0, 0)
+
+
+def test_purge_by_type_clears_only_selected_metadata(run_db):
+    async def seed_and_purge_by_type(db):
+        db.add_all(
+            [
+                CachedMetadata(
+                    media_type="movie",
+                    tmdb_id=1,
+                    provider="tmdb",
+                    raw_json="{}",
+                    expires_at=datetime.utcnow() + timedelta(days=1),
+                ),
+                CachedMetadata(
+                    media_type="tv",
+                    tmdb_id=2,
+                    provider="tmdb",
+                    raw_json="{}",
+                    expires_at=datetime.utcnow() + timedelta(days=1),
+                ),
+            ]
+        )
+        await db.commit()
+
+        result = await db.execute(
+            delete(CachedMetadata).where(CachedMetadata.media_type == "movie")
+        )
+        await db.commit()
+
+        remaining = (await db.execute(select(CachedMetadata))).scalars().all()
+        return result.rowcount, [(row.media_type, row.tmdb_id) for row in remaining]
+
+    assert run_db(seed_and_purge_by_type) == (1, [("tv", 2)])
+
+
+def test_provider_key_mask_short_values_are_unchanged():
+    assert mask_api_key("tmdb_abcdefghijklmnop") == "tmdb*************mnop"
+    assert mask_api_key("abcd1234") == "abcd1234"
+    assert mask_api_key("short") == "short"
+    assert mask_api_key(None) is None

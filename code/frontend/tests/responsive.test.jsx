@@ -1,0 +1,108 @@
+import React from 'react'
+import { render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import App from '../src/App'
+import MatchModal from '../src/components/MatchModal'
+import PosterGrid from '../src/components/PosterGrid'
+
+const candidate = {
+  tmdb_id: 303,
+  title: 'Viewport Candidate',
+  release_date: '2021-05-05',
+  vote_average: 8,
+  vote_count: 25,
+  media_type: 'movie',
+}
+
+describe('responsive layout contracts', () => {
+  it('keeps visible icon nav with tap-sized controls at 320px', async () => {
+    window.innerWidth = 320
+    localStorage.setItem('metadatarr_api_key', 'test-key')
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy' })
+      }
+      if (pathname === '/api/v1/sources') {
+        return globalThis.jsonResponse([])
+      }
+      if (pathname === '/api/v1/matches') {
+        return globalThis.jsonResponse([])
+      }
+      return globalThis.jsonResponse({})
+    })
+
+    const { container } = render(<App />)
+    const matchesButton = await screen.findByRole('button', { name: 'Matches' })
+    const nav = container.querySelector('nav')
+
+    expect(nav).toBeTruthy()
+    expect(nav.querySelectorAll('svg')).toHaveLength(3)
+    expect(matchesButton.className).toContain('px-4')
+    expect(matchesButton.className).toContain('py-2')
+    expect(screen.getByRole('button', { name: 'Sources' }).className).toContain('px-4 py-2')
+  })
+
+  it('uses two-column mobile grid classes at 375px', async () => {
+    window.innerWidth = 375
+    global.fetch.mockImplementation(async () =>
+      globalThis.jsonResponse({
+        items: [
+          {
+            id: 'Alpha (2020)',
+            title: 'Alpha',
+            folder_path: 'Alpha (2020)',
+            year: 2020,
+            matched: true,
+            match_id: 10,
+            tmdb_id: 101,
+          },
+        ],
+        total_items: 1,
+        matched_count: 1,
+        unmatched_count: 0,
+      }),
+    )
+
+    const { container } = render(<PosterGrid sourceId={1} mediaType="movie" filter="all" />)
+    await screen.findAllByText('Alpha')
+
+    const grid = container.querySelector('.grid')
+    expect(grid.className).toContain('grid-cols-2')
+    expect(grid.className).toContain('gap-4')
+    expect(grid.className).toContain('md:grid-cols-4')
+  })
+
+  it('uses tablet grid classes and a viewport-bounded modal at 820px', async () => {
+    window.innerWidth = 820
+    global.fetch.mockImplementation(async () =>
+      globalThis.jsonResponse({ candidates: [candidate], total_results: 1 }),
+    )
+
+    const { container } = render(
+      <MatchModal
+        item={{ title: 'Viewport Item', year: 2021, folder_path: 'Viewport Item (2021)' }}
+        sourceId={1}
+        mediaType="movie"
+        onClose={vi.fn()}
+        onComplete={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Viewport Candidate')).toBeTruthy()
+    const overlay = container.firstChild
+    const panel = overlay.firstChild
+    const results = container.querySelector('.grid')
+
+    expect(overlay.className).toContain('fixed inset-0')
+    expect(overlay.className).toContain('p-4')
+    expect(panel.className).toContain('w-full')
+    expect(panel.className).toContain('max-w-4xl')
+    expect(panel.className).toContain('max-h-[90vh]')
+    expect(results.className).toContain('grid-cols-1')
+    expect(results.className).toContain('md:grid-cols-2')
+    await waitFor(() => {
+      expect(screen.getByText('Select a match from the results').className).toContain('text-sm')
+    })
+  })
+})

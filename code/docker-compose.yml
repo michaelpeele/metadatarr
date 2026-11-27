@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # Tailscale sidecar — provides WireGuard VPN + HTTPS termination
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: ts-metadatarr
+    hostname: metadatarr
+    environment:
+      # Tailscale auth key (generate from Tailscale Admin Console > Settings > Keys)
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_ACCEPT_DNS=true
+      - TS_EXTRA_ARGS=${TS_EXTRA_ARGS:-}
+      # HTTPS serve config — enables HTTPS on port 443
+      - TS_SERVE_CONFIG=/var/lib/tailscale/serve.json
+    volumes:
+      - ${TS_DATA_DIR:-/home/michaelpeele/ai-projects/MetaDatarr/code/tailscale-data}:/var/lib/tailscale
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - net_admin
+      - sys_module
+    ports:
+      # HTTP (80) and HTTPS (443) mapped to WEB_PORT
+      - "${WEB_PORT:-5253}:80"
+      - "5443:443"
+    restart: unless-stopped
+
+  metadatarr:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: metadatarr:latest
+    container_name: metadatarr
+    restart: unless-stopped
+    network_mode: "service:tailscale"
+    depends_on:
+      - tailscale
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:////data/db/metadatarr.db
+      - IMAGE_CACHE_DIR=/data/image_cache
+      - INITIAL_API_KEY=${METADATARR_INITIAL_API_KEY:-}
+      - LOG_LEVEL=info
+    volumes:
+      - metadatarr_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:5252/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  # ── doctor: the AI/automation agent ──────────────────────────────────────
+  # Enables an agent container to build, run, inspect and edit the stack.
+  # Enabled only when COMPOSE_PROFILES=doctor.
+  doctor:
+    profiles: ["doctor"]
+    build:
+      context: ./doctor
+      dockerfile: Dockerfile
+    container_name: metadatarr-doctor
+    restart: unless-stopped
+    environment:
+      COMPOSE_FILE: /codebase/MetaDatarr/code/docker-compose.yml
+      DOCKER_GID: ${DOCKER_GID:-0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CODEBASE_ROOT:-./}:/codebase:rw
+
+volumes:
+  metadatarr_data:
+    name: metadatarr_data

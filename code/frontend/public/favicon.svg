@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MetaDatarr icon">
+  <rect width="64" height="64" rx="14" fill="#0f172a"/>
+  <rect x="8" y="15" width="48" height="34" rx="5" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <g fill="#0f172a">
+    <rect x="12" y="19" width="5" height="5" rx="1"/>
+    <rect x="23" y="19" width="5" height="5" rx="1"/>
+    <rect x="34" y="19" width="5" height="5" rx="1"/>
+    <rect x="45" y="19" width="5" height="5" rx="1"/>
+    <rect x="12" y="40" width="5" height="5" rx="1"/>
+    <rect x="23" y="40" width="5" height="5" rx="1"/>
+    <rect x="34" y="40" width="5" height="5" rx="1"/>
+    <rect x="45" y="40" width="5" height="5" rx="1"/>
+  </g>
+  <path d="M36 6h16a4 4 0 0 1 4 4v16l-12 12H36a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z" fill="#f8fafc" stroke="#38bdf8" stroke-width="2"/>
+  <path d="M52 6v10h10z" fill="#bae6fd" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
+  <g stroke="#0284c7" stroke-width="2" stroke-linecap="round">
+    <path d="M36 19h12"/>
+    <path d="M36 25h14"/>
+    <path d="M36 31h10"/>
+  </g>
+  <path d="M14 34h11M14 39h7" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+</svg>

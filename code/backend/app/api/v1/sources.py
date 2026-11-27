@@ -1,0 +1,284 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field
+from typing import List, Optional
+from datetime import datetime
+from pathlib import Path as FilePath
+import re
+import os
+
+from app.core.database import get_db
+from app.core.security import get_current_api_key
+from app.models import RegisteredSource, ManualMatch
+
+router = APIRouter()
+
+class SourceBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    source_type: str = Field(..., pattern="^(curatarr|splitarr|manual)$")
+    base_path: str = Field(..., min_length=1)
+    host_path: Optional[str] = None
+
+class SourceCreate(SourceBase):
+    pass
+
+class SourceUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    base_path: Optional[str] = None
+    host_path: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class SourceResponse(SourceBase):
+    id: int
+    is_active: bool
+    registered_at: datetime
+    last_scanned_at: Optional[datetime]
+    
+    class Config:
+        from_attributes = True
+
+class SourceItem(BaseModel):
+    id: str  # folder name (unique within source)
+    title: str
+    folder_path: str  # relative path from base_path
+    year: Optional[int] = None
+    matched: bool = False
+    match_id: Optional[int] = None
+    tmdb_id: Optional[int] = None
+    poster_path: Optional[str] = None
+    media_type: Optional[str] = None
+
+class SourceItemsResponse(BaseModel):
+    source_id: int
+    source_name: str
+    total_items: int
+    matched_count: int
+    unmatched_count: int
+    items: List[SourceItem]
+
+class SourceDetailResponse(SourceResponse):
+    match_count: int = 0
+
+@router.post("", response_model=SourceResponse, status_code=status.HTTP_201_CREATED)
+async def register_source(
+    source: SourceCreate,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Register a new media source (Curatarr, Splitarr, etc.)."""
+    # Check for duplicate name
+    existing = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.name == source.name)
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Source with name '{source.name}' already exists"
+        )
+    
+    new_source = RegisteredSource(**source.model_dump())
+    db.add(new_source)
+    await db.commit()
+    await db.refresh(new_source)
+    
+    return new_source
+
+@router.get("", response_model=List[SourceResponse])
+async def list_sources(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """List all registered sources."""
+    result = await db.execute(
+        select(RegisteredSource).order_by(RegisteredSource.registered_at.desc())
+    )
+    return result.scalars().all()
+
+@router.get("/{source_id}", response_model=SourceDetailResponse)
+async def get_source(
+    source_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Get a source with match count."""
+    result = await db.execute(
+        select(RegisteredSource)
+        .options(selectinload(RegisteredSource.matches))
+        .where(RegisteredSource.id == source_id)
+    )
+    source = result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    
+    return SourceDetailResponse(
+        **source.__dict__,
+        match_count=len(source.matches)
+    )
+
+@router.patch("/{source_id}", response_model=SourceResponse)
+async def update_source(
+    source_id: int,
+    source_update: SourceUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Update a registered source."""
+    result = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.id == source_id)
+    )
+    source = result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    
+    update_data = source_update.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(source, field, value)
+    
+    await db.commit()
+    await db.refresh(source)
+    return source
+
+
+def _parse_year_from_name(name: str) -> Optional[int]:
+    """Try to extract a 4-digit year from a folder name."""
+    match = re.search(r'[(\.\s]((?:19|20)\d{2})[)\.\s]', name)
+    if match:
+        return int(match.group(1))
+    # Also try trailing year like "Movie Name 2023"
+    match = re.search(r'\b((?:19|20)\d{2})\b$', name)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+@router.get("/{source_id}/items", response_model=SourceItemsResponse)
+async def list_source_items(
+    source_id: int,
+    media_type: str = Query("movie", pattern="^(movie|tv|all)$"),
+    filter: str = Query("all", pattern="^(all|matched|unmatched)$"),
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """
+    Scan a source's filesystem and return media items with match status.
+    
+    Scans the source's base_path for subdirectories (each = one media item).
+    Returns items with their match information from the ManualMatch table.
+    
+    Filter options:
+    - all: return everything
+    - matched: only items that have a match
+    - unmatched: only items without a match
+    """
+    result = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.id == source_id)
+    )
+    source = result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    
+    base_path = FilePath(source.base_path)
+    
+    # Scan filesystem
+    disk_items: List[SourceItem] = []
+    if base_path.exists() and base_path.is_dir():
+        try:
+            entries = sorted(os.listdir(str(base_path)))
+        except PermissionError:
+            entries = []
+        
+        for entry in entries:
+            entry_path = base_path / entry
+            # Only include directories (skip files like .DS_Store)
+            if entry_path.is_dir() and not entry.startswith('.'):
+                year = _parse_year_from_name(entry)
+                disk_items.append(SourceItem(
+                    id=entry,
+                    title=entry,
+                    folder_path=entry,
+                    year=year,
+                    matched=False,
+                ))
+    
+    # Get all matches for this source
+    match_result = await db.execute(
+        select(ManualMatch).where(ManualMatch.source_id == source_id)
+    )
+    matches = match_result.scalars().all()
+    
+    # Build lookup by folder path
+    match_by_folder = {}
+    for m in matches:
+        # Normalize: use the last component of the path as folder key
+        folder_key = m.local_folder_path.rstrip('/').split('/')[-1]
+        match_by_folder[folder_key] = m
+    
+    # Cross-reference disk items with matches
+    for item in disk_items:
+        if item.id in match_by_folder:
+            m = match_by_folder[item.id]
+            item.matched = True
+            item.match_id = m.id
+            item.tmdb_id = m.tmdb_id
+            item.media_type = m.media_type
+            # Remove the matched entry from lookup so we can add unmatched DB-only entries
+            del match_by_folder[item.id]
+    
+    # Add any matches that don't have a corresponding disk item (stale / remote-only)
+    for folder_key, m in match_by_folder.items():
+        disk_items.append(SourceItem(
+            id=folder_key,
+            title=m.local_title,
+            folder_path=m.local_folder_path,
+            year=m.local_year,
+            matched=True,
+            match_id=m.id,
+            tmdb_id=m.tmdb_id,
+            media_type=m.media_type,
+        ))
+    
+    # Apply media_type filter
+    if media_type != 'all':
+        disk_items = [
+            i for i in disk_items
+            if (i.media_type == media_type or i.media_type is None)
+        ]
+    
+    # Apply match filter
+    if filter == 'matched':
+        disk_items = [i for i in disk_items if i.matched]
+    elif filter == 'unmatched':
+        disk_items = [i for i in disk_items if not i.matched]
+    
+    matched_count = sum(1 for i in disk_items if i.matched)
+    unmatched_count = sum(1 for i in disk_items if not i.matched)
+    
+    return SourceItemsResponse(
+        source_id=source_id,
+        source_name=source.name,
+        total_items=len(disk_items),
+        matched_count=matched_count,
+        unmatched_count=unmatched_count,
+        items=disk_items,
+    )
+
+
+@router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_source(
+    source_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Delete a source and all its matches."""
+    result = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.id == source_id)
+    )
+    source = result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    
+    await db.delete(source)
+    await db.commit()
+    return None

@@ -1,0 +1,29 @@
+# Dependencies - installed inside the image
+frontend/node_modules
+backend/venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+
+# Secrets - never bake into image
+.env
+.env.example
+
+# Git / editor
+.git
+.gitignore
+*.md
+.vscode
+.idea
+
+# Dev/test scripts that are not needed in the image
+docker-build.js
+docker-test.js
+docker-compose-helper.js
+start-stack.js
+start-containers.js
+compose-up.js
+
+# Runtime data & tailscale state (mounted at runtime)
+tailscale-data
+data

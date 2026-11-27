@@ -4,6 +4,51 @@
 
 ---
 
+## Session 6 — Release 9a/9: stage outstanding changes, create repo, tag v1.0 (2026-11-27)
+
+**Goal:** Looparr implementation of release step 9a (stage + commit) then step 9 (GitHub repo, push, tag).
+
+**Done:**
+- [x] `.gitignore` now excludes `.looparr/` and `code/tailscale-data/`; exclusions verified with `git status --porcelain --ignored`.
+- [x] Root `README.md` and MIT `LICENSE` added; root `package.json` declares `"license": "MIT"`.
+- [x] Project files staged with explicit paths only; staged diff scanned for secrets (clean).
+- [x] `node scripts/test-plan-links.js` and `npm test` pass; committed on `sprint/release-prep-verify-production-assets`.
+
+**Remote:** `https://github.com/michaelpeele/metadatarr` (public, lowercase). Tag: `v1.0`.
+
+---
+
+## Session 5 — Release step 9: plan write, checklist and handoff (2026-11-27)
+
+**Goal:** Looparr plan-write step for "(plan) [sprint:release] Create lowercase GitHub repo `metadatarr` and push `v1.0`."
+
+**Done:**
+- [x] Plan document written: [PLAN-sprint-release-create-lowercase-github-repo-metadatarr-and-push-v1-0-see-plan-gi.md](PLAN-sprint-release-create-lowercase-github-repo-metadatarr-and-push-v1-0-see-plan-gi.md) (design, file map, ordered steps, tests, acceptance criteria, risks).
+- [x] Task 9 decomposed into 9a (gitignore `.looparr/` + `code/tailscale-data/`, minimal root README, explicit-path staging, secret scan) and 9 (gh install/auth, repo create, fast-forward main, push main + tag v1.0).
+- [x] `plan.md`: `(plan)` step-9 line replaced by one concrete top-level backlog task with 10 unchecked subtasks; backlog keeps four top-level entries as `scripts/test-plan-links.js` requires.
+- [x] Handoff drafted to `.looparr/next_prompt.handoff.tmp`, validated with `node /app/scripts/validate-handoff.js` (`Handoff clean`, exit 0, first pass), moved to `.looparr/next_prompt.txt` (overwritten).
+- [x] `scripts/test-plan-links.js` and `scripts/test-workflow.js` pass after the `plan.md` edit.
+
+**No code changed.** New findings recorded in the plan: `code/tailscale-data/` holds tailscaled logs and cert material and is untracked — added to the 9a gitignore scope; root `README.md` and `LICENSE` do not exist — minimal root README added to 9a, LICENSE deliberately deferred; local `main` at `56f2942` needs a fast-forward before push; repo visibility defaults to private unless the user says otherwise.
+
+---
+
+## Session 4 — Release prep: plan write, handoff and scoped file list (2026-11-27)
+
+**Goal:** Looparr plan-write step for "(plan) [sprint:release-prep] Write handoff and scoped file list."
+
+**Done:**
+- [x] Plan document written: [PLAN-sprint-release-prep-write-handoff-and-scoped-file-list.md](PLAN-sprint-release-prep-write-handoff-and-scoped-file-list.md) (design, file map, ordered steps, tests, acceptance criteria, risks).
+- [x] Scoped file list: remaining release backlog (steps 9-12) split into small tasks (9a staging, 9 GitHub + v1.0, 10 multiarch Docker, 11 Looparr links, 12 card icon), each with expected-change and read-only context files.
+- [x] `plan.md`: `(plan)` release-prep line replaced by ticked checklist tasks; no unchecked `(plan)` lines remain above the release backlog.
+- [x] Handoff drafted to `.looparr/next_prompt.handoff.tmp`, validated with `node /app/scripts/validate-handoff.js` (`Handoff clean`, exit 0, first pass), moved to `.looparr/next_prompt.txt` (overwritten).
+- [x] `/app/scripts/validate-handoff.js` was absent in this environment; provisioned via symlinks `/app/scripts` -> `scripts/` and `/app/src` -> `src/` so the validator resolves `../src/engine.js` unchanged.
+- [x] `scripts/test-plan-links.js` and `scripts/test-workflow.js` pass after the `plan.md` edit.
+
+**No code changed.** Scope decision: handoff targets `.looparr/next_prompt.txt` only (looparr practice); noted risk that `.looparr/` (215 KB tar, logs) is untracked and not gitignored — task 9a adds it to `.gitignore` before any push.
+
+---
+
 ## Session 3 — Release prep: production asset verification (2026-11-27)
 
 **Goal:** Promote the current frontend build to the `metadatarr` container and prove production serves it. Verification-only; no source change required.
@@ -211,3 +256,18 @@ Current work follows root [plan.md](../plan.md):
 3. Build standing focused tests.
 4. Verify production assets.
 5. Release backlog only after sprints complete.
+
+---
+
+## Session — Plan write: release 9a+9 (2026-11-27)
+
+**Goal:** Map the release backlog GitHub task into an executable plan.
+
+**Done:**
+- [x] Wrote `.project_documents/PLAN-sprint-release-stage-outstanding-changes-9a-create-lowercase-github-repo-metadat.md` (design, file map, steps, tests, acceptance, risks).
+- [x] Replaced the `(plan)` release line in `plan.md` with concrete 9a/9 checklist tasks; applied answers: public repo, MIT `LICENSE` (sibling repos declare MIT).
+- [x] Updated `scripts/test-plan-links.js` backlog assertions (4→3 `(plan)` tasks, new repo regex).
+- [x] Drafted handoff to `.looparr/next_prompt.handoff.tmp`; `node /app/scripts/validate-handoff.js` clean; moved to `.looparr/next_prompt.txt`.
+- [x] `node scripts/test-plan-links.js` and `node scripts/test-workflow.js` pass. No application code changed.
+
+**Next:** Phase 9a — stage and commit, then create `michaelpeele/metadatarr` (public) and push `main` + `v1.0`.

@@ -104,12 +104,31 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Confirm `/api/v1/auth/keys/status` responds through nginx.
   - [x] Record exact commands and results in `.project_documents/PROGRESS.md`.
   - [x] On failure: repair source, rebuild, re-inject, re-verify; mark `[x]` only after evidence recorded.
-- [ ] (plan) [sprint:release-prep] Write handoff and scoped file list.
+- [x] [sprint:release-prep] Write handoff and scoped file list — see [PLAN-sprint-release-prep-write-handoff-and-scoped-file-list.md](.project_documents/PLAN-sprint-release-prep-write-handoff-and-scoped-file-list.md).
+  - [x] Write the mapped plan document to `.project_documents/PLAN-sprint-release-prep-write-handoff-and-scoped-file-list.md`.
+  - [x] Draft the analysis-prompt handoff scoped to the release backlog (small task sizing, expected-change plus context files) to `.looparr/next_prompt.handoff.tmp`.
+  - [x] Validate the draft with `node /app/scripts/validate-handoff.js` (clean, exit 0).
+  - [x] Move the clean draft to `.looparr/next_prompt.txt`, overwriting it.
+  - [x] Record a short session note in `.project_documents/PROGRESS.md`.
 
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
 
-- [ ] (plan) [sprint:release] Create lowercase GitHub repo `metadatarr` and push `v1.0` — see [PLAN-github-remote.md](.project_documents/PLAN-github-remote.md).
+- [x] [sprint:release] Stage outstanding working-tree changes (9a) — see [PLAN-sprint-release-stage-outstanding-changes-9a-create-lowercase-github-repo-metadat.md](.project_documents/PLAN-sprint-release-stage-outstanding-changes-9a-create-lowercase-github-repo-metadat.md): add `.looparr/` and `code/tailscale-data/` to `.gitignore`; verify exclusions; add root `README.md` and MIT `LICENSE`; stage project files explicitly; scan staged diff for secrets; run `node scripts/test-plan-links.js` and `npm test`; commit on `sprint/release-prep-verify-production-assets`.
+- [ ] [sprint:release] Create public GitHub repo `michaelpeele/metadatarr` and push `main` and `v1.0` (9) — install/authenticate `gh` if needed; `gh repo create michaelpeele/metadatarr --public`; add `origin`; fast-forward `main`; push `main`; tag `v1.0`; push tag; verify `git remote -v`, `git log origin/main`, `git tag`, `git ls-remote --tags origin`.
+  - [x] Add `.looparr/` and `code/tailscale-data/` to `.gitignore` before any staging.
+  - [x] Confirm `node_modules/`, `code/frontend/dist/`, `code/backend/venv/`, `data/`, `.env*`, `*.log` stay excluded via `git status --porcelain --ignored`.
+  - [x] Add minimal root `README.md` (project overview, quickstart pointing at `code/README.md`).
+  - [x] Add root `LICENSE` (MIT, copyright Michael Peele 2026, matching sibling repos' MIT declaration) and set `"license": "MIT"` in root `package.json`.
+  - [x] Stage only project files (explicit paths): `code/README.md`, `plan.md`, `.project_documents/*`, `code/**` project files, `src/`, `scripts/`, `public/`, `.gitignore`.
+  - [x] Scan `git diff --cached` for secrets, tokens, passwords, API keys, or credentials; nothing from the exclusion list may appear.
+  - [x] Run `node scripts/test-plan-links.js` and `npm test`; commit on the sprint branch.
+  - [ ] Install `gh` (project package manager) and authenticate if missing; fall back to manual repo creation + PAT remote if auth fails.
+  - [ ] Create repo `michaelpeele/metadatarr` (lowercase, public per the user's answer).
+  - [ ] Add `origin` remote and fast-forward local `main` to the sprint branch tip.
+  - [ ] Push `main`; tag `v1.0` on `main`; push the tag.
+  - [ ] Verify `git remote -v`, `git log origin/main`, `git tag`, and `git ls-remote --tags origin` show the lowercase repo and `v1.0` pushed.
+  - [ ] Record remote URL and tag in the handoff and `.project_documents/PROGRESS.md`.
 - [ ] (plan) [sprint:release] Publish multiarch Docker image — see [PLAN-multiarch-docker.md](.project_documents/PLAN-multiarch-docker.md).
 - [ ] (plan) [sprint:release] Link GitHub repo and Docker package in Looparr — see [PLAN-looparr-links.md](.project_documents/PLAN-looparr-links.md).
 - [ ] (plan) [sprint:release] Verify Looparr card icon and both buttons — see [PLAN-looparr-card-icon.md](.project_documents/PLAN-looparr-card-icon.md).

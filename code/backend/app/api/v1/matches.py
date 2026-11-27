@@ -1,0 +1,209 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import select, delete
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field
+from typing import List, Optional
+from datetime import datetime
+import httpx
+
+from app.core.database import get_db
+from app.core.security import get_current_api_key
+from app.models import ManualMatch, RegisteredSource
+from app.services.metadata import CacheService, TMDBProvider
+from app.core.config import settings
+
+router = APIRouter()
+
+class MatchCandidate(BaseModel):
+    tmdb_id: int
+    title: str
+    original_title: Optional[str] = None
+    release_date: Optional[str] = None
+    first_air_date: Optional[str] = None
+    overview: Optional[str] = None
+    poster_path: Optional[str] = None
+    backdrop_path: Optional[str] = None
+    vote_average: float
+    vote_count: int
+    media_type: str
+    genre_ids: List[int] = []
+
+class SearchMatchesResponse(BaseModel):
+    candidates: List[MatchCandidate]
+    total_results: int
+
+class MatchCreate(BaseModel):
+    source_id: int
+    media_type: str = Field(..., pattern="^(movie|tv)$")
+    local_title: str
+    local_year: Optional[int] = None
+    local_folder_path: str
+    tmdb_id: int
+
+class MatchResponse(BaseModel):
+    id: int
+    source_id: int
+    source_name: str
+    media_type: str
+    local_title: str
+    local_year: Optional[int]
+    local_folder_path: str
+    tmdb_id: int
+    matched_at: datetime
+    matched_by: Optional[str]
+    
+    class Config:
+        from_attributes = True
+
+async def get_tmdb_provider() -> TMDBProvider:
+    tmdb_api_key = settings.INITIAL_API_KEY
+    if not tmdb_api_key:
+        raise HTTPException(status_code=503, detail="TMDB API key not configured")
+    return TMDBProvider(tmdb_api_key)
+
+@router.get("/search", response_model=SearchMatchesResponse)
+async def search_match_candidates(
+    q: str = Query(..., min_length=1),
+    media_type: str = Query(..., pattern="^(movie|tv)$"),
+    year: Optional[int] = Query(None, ge=1900, le=2100),
+    tmdb: TMDBProvider = Depends(get_tmdb_provider),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Search for match candidates (used by match modal)."""
+    try:
+        results = await tmdb.search(q, media_type, year)
+        candidates = [
+            MatchCandidate(
+                tmdb_id=r["id"],
+                title=r.get("title") or r.get("name", ""),
+                original_title=r.get("original_title") or r.get("original_name"),
+                release_date=r.get("release_date"),
+                first_air_date=r.get("first_air_date"),
+                overview=r.get("overview"),
+                poster_path=r.get("poster_path"),
+                backdrop_path=r.get("backdrop_path"),
+                vote_average=r.get("vote_average", 0),
+                vote_count=r.get("vote_count", 0),
+                media_type=media_type,
+                genre_ids=r.get("genre_ids", [])
+            )
+            for r in results
+        ]
+        return SearchMatchesResponse(candidates=candidates, total_results=len(candidates))
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail="TMDB search failed")
+
+@router.get("", response_model=List[MatchResponse])
+async def list_matches(
+    source_id: Optional[int] = Query(None),
+    media_type: Optional[str] = Query(None, pattern="^(movie|tv)$"),
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """List all manual matches, optionally filtered."""
+    query = select(ManualMatch).options(selectinload(ManualMatch.source))
+    
+    if source_id:
+        query = query.where(ManualMatch.source_id == source_id)
+    if media_type:
+        query = query.where(ManualMatch.media_type == media_type)
+    
+    query = query.order_by(ManualMatch.matched_at.desc())
+    result = await db.execute(query)
+    matches = result.scalars().all()
+    
+    return [
+        MatchResponse(
+            **m.__dict__,
+            source_name=m.source.name if m.source else "Unknown"
+        )
+        for m in matches
+    ]
+
+@router.post("", response_model=MatchResponse, status_code=status.HTTP_201_CREATED)
+async def create_match(
+    match: MatchCreate,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Create a manual match (override auto-match)."""
+    # Verify source exists
+    source_result = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.id == match.source_id)
+    )
+    source = source_result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    
+    # Check for existing match for same folder path
+    existing = await db.execute(
+        select(ManualMatch).where(
+            ManualMatch.source_id == match.source_id,
+            ManualMatch.media_type == match.media_type,
+            ManualMatch.local_folder_path == match.local_folder_path
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Match already exists for this folder path"
+        )
+    
+    new_match = ManualMatch(
+        source_id=match.source_id,
+        media_type=match.media_type,
+        local_title=match.local_title,
+        local_year=match.local_year,
+        local_folder_path=match.local_folder_path,
+        tmdb_id=match.tmdb_id,
+        matched_by="api"
+    )
+    db.add(new_match)
+    await db.commit()
+    await db.refresh(new_match)
+    
+    return MatchResponse(
+        **new_match.__dict__,
+        source_name=source.name
+    )
+
+@router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_match(
+    match_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Delete a manual match (unmatch)."""
+    result = await db.execute(
+        select(ManualMatch).where(ManualMatch.id == match_id)
+    )
+    match = result.scalar_one_or_none()
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found")
+    
+    await db.delete(match)
+    await db.commit()
+    return None
+
+@router.post("/unmatch", status_code=status.HTTP_204_NO_CONTENT)
+async def unmatch_by_folder(
+    source_id: int = Query(...),
+    media_type: str = Query(..., pattern="^(movie|tv)$"),
+    local_folder_path: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Unmatch by folder path (convenience endpoint)."""
+    result = await db.execute(
+        delete(ManualMatch).where(
+            ManualMatch.source_id == source_id,
+            ManualMatch.media_type == media_type,
+            ManualMatch.local_folder_path == local_folder_path
+        )
+    )
+    await db.commit()
+    
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Match not found")
+    return None

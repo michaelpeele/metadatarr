@@ -1,0 +1,24 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Optional
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "MetaDatarr"
+    API_V1_STR: str = "/v1"
+    
+    # Database
+    DATABASE_URL: str = "sqlite+aiosqlite:////data/metadatarr.db"
+    
+    # Image cache storage
+    IMAGE_CACHE_DIR: str = "/data/image_cache"
+    
+    # Auth
+    INITIAL_API_KEY: Optional[str] = None
+    
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore"
+    )
+
+settings = Settings()

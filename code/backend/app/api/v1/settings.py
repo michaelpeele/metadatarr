@@ -1,0 +1,102 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel, Field
+from typing import Optional
+
+from app.core.database import get_db
+from app.core.security import get_current_api_key
+from app.models import Setting
+from app.services.metadata import CacheService
+
+router = APIRouter()
+
+class SettingsResponse(BaseModel):
+    tmdb_api_key: Optional[str] = None
+    cache_ttl_days: int = 30
+    image_cache_enabled: bool = True
+
+class SettingsUpdate(BaseModel):
+    tmdb_api_key: Optional[str] = Field(None, min_length=1)
+    cache_ttl_days: Optional[int] = Field(None, ge=1, le=365)
+    image_cache_enabled: Optional[bool] = None
+
+def mask_api_key(key: Optional[str]) -> Optional[str]:
+    """Mask API key for secure response (show first 4 and last 4 chars)."""
+    if not key or len(key) < 8:
+        return key
+    return f"{key[:4]}{'*' * (len(key) - 8)}{key[-4:]}"
+
+@router.get("", response_model=SettingsResponse)
+async def get_settings(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Get current settings."""
+    cache = CacheService(db)
+    ttl = await cache.get_ttl_days()
+    
+    tmdb_key_result = await db.execute(
+        select(Setting).where(Setting.key == "tmdb_api_key")
+    )
+    tmdb_key_setting = tmdb_key_result.scalar_one_or_none()
+    
+    image_cache_result = await db.execute(
+        select(Setting).where(Setting.key == "image_cache_enabled")
+    )
+    image_cache_setting = image_cache_result.scalar_one_or_none()
+    
+    return SettingsResponse(
+        tmdb_api_key=mask_api_key(tmdb_key_setting.value) if tmdb_key_setting else None,
+        cache_ttl_days=ttl,
+        image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True
+    )
+
+@router.patch("", response_model=SettingsResponse)
+async def update_settings(
+    settings_update: SettingsUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Update settings."""
+    cache = CacheService(db)
+    
+    if settings_update.tmdb_api_key is not None:
+        result = await db.execute(select(Setting).where(Setting.key == "tmdb_api_key"))
+        setting = result.scalar_one_or_none()
+        if setting:
+            setting.value = settings_update.tmdb_api_key
+            setting.updated_at = __import__('datetime').datetime.utcnow()
+        else:
+            setting = Setting(key="tmdb_api_key", value=settings_update.tmdb_api_key)
+            db.add(setting)
+    
+    if settings_update.cache_ttl_days is not None:
+        await cache.set_ttl_days(settings_update.cache_ttl_days)
+    
+    if settings_update.image_cache_enabled is not None:
+        result = await db.execute(select(Setting).where(Setting.key == "image_cache_enabled"))
+        setting = result.scalar_one_or_none()
+        if setting:
+            setting.value = "true" if settings_update.image_cache_enabled else "false"
+            setting.updated_at = __import__('datetime').datetime.utcnow()
+        else:
+            setting = Setting(
+                key="image_cache_enabled",
+                value="true" if settings_update.image_cache_enabled else "false"
+            )
+            db.add(setting)
+    
+    await db.commit()
+    
+    return await get_settings(db, current_key)
+
+@router.post("/cache/cleanup", status_code=status.HTTP_200_OK)
+async def cleanup_cache(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Clean up expired cache entries."""
+    cache = CacheService(db)
+    deleted = await cache.cleanup_expired()
+    return {"deleted_count": deleted}
