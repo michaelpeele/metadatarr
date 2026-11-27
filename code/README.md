@@ -48,7 +48,7 @@ Centralized metadata cache service for the *arr ecosystem. Provides poster image
 All API requests require the `Authorization: Bearer <api_key>` header.
 
 ### Register a Source
-`source_type` must be one of `curatarr`, `splitarr`, or `manual`. `host_path` is optional.
+`source_type` must be one of `curatarr`, `splitarr`, or `manual`.
 ```bash
 curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/sources \
   -H "Authorization: Bearer your-api-key" \
@@ -56,8 +56,7 @@ curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/sources \
   -d '{
     "name": "movies",
     "source_type": "manual",
-    "base_path": "/media/movies",
-    "host_path": "/host/media/movies"
+    "base_path": "/media/movies"
   }'
 ```
 
