@@ -1,0 +1,181 @@
+# MetaDatarr
+
+Centralized metadata cache service for the *arr ecosystem. Provides poster images, title/year data, and manual match management via TMDB.
+
+## Quick Start
+
+1. **Create environment file:**
+   ```bash
+   cp .env.example .env
+   ```
+
+2. **Configure Tailscale access:**
+   Edit `.env` and add your Tailscale auth key:
+   ```bash
+   TS_AUTHKEY=tskey-auth-your-key-here
+   ```
+   Generate from [Tailscale Admin Console > Settings > Keys](https://login.tailscale.com/admin/settings/keys)
+
+3. **Start the service:**
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. **Access the UI:**
+   - Via Tailscale: `https://metadatarr.tail0307d.ts.net`
+   - Via local port (if published): `http://localhost:5253`
+
+5. **Get your API key:**
+   The first time you run MetaDatarr, an API key is automatically generated and logged to the console. View it with:
+   ```bash
+   docker logs metadatarr 2>&1 | grep "Initial API key"
+   ```
+
+6. **Configure TMDB API key:**
+   - Visit the UI and navigate to Settings
+   - Add your [TMDB API key](https://www.themoviedb.org/settings/api) (v3 auth)
+   - Without this key, poster images will not be available
+
+## Architecture
+
+- **Backend (port 5252):** FastAPI + SQLite + TMDB provider
+- **Frontend (port 5253):** React + Vite + Tailwind CSS
+- **Tailscale sidecar:** HTTPS termination via port 443
+- **Network mode:** Shares network stack with Tailscale container
+
+## API Usage
+
+All API requests require the `Authorization: Bearer <api_key>` header.
+
+### Register a Source
+`source_type` must be one of `curatarr`, `splitarr`, or `manual`. `host_path` is optional.
+```bash
+curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/sources \
+  -H "Authorization: Bearer your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "movies",
+    "source_type": "manual",
+    "base_path": "/media/movies",
+    "host_path": "/host/media/movies"
+  }'
+```
+
+### Search TMDB
+`media_type` is required (`movie` or `tv`); `year` is optional.
+```bash
+curl -X GET "https://metadatarr.tail0307d.ts.net/api/v1/matches/search?q=The%20Matrix&media_type=movie&year=1999" \
+  -H "Authorization: Bearer your-api-key"
+```
+
+### Create Manual Match
+`local_year` is optional; `local_folder_path` is relative to the source `base_path`.
+```bash
+curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/matches \
+  -H "Authorization: Bearer your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_id": 1,
+    "media_type": "movie",
+    "local_title": "The Matrix",
+    "local_year": 1999,
+    "local_folder_path": "The Matrix (1999)",
+    "tmdb_id": 603
+  }'
+```
+
+## Volumes
+
+- **metadatarr_data:** SQLite database + image cache (persisted)
+- **tailscale-data:** Tailscale state + serve.json config
+
+## Ports
+
+- `5252` — Backend API (internal)
+- `5253` — Frontend UI (mapped to host `WEB_PORT`)
+- `80/443` — Tailscale HTTP/HTTPS (mapped to host)
+
+## Access Without Tailscale
+
+If you want to access MetaDatarr without Tailscale (e.g., local network access or port publishing), the following changes to `docker-compose.yml` would be required:
+
+1. **Add Tailscale service removal:**
+   - Remove the `tailscale` service definition entirely
+   - Remove the `doctor` service (optional, but it depends on tailscale)
+
+2. **Modify metadatarr service:**
+   - Remove `network_mode: "service:tailscale"` 
+   - Add explicit port mappings:
+     ```yaml
+     ports:
+       - "5252:5252"  # Backend API
+       - "5253:5253"  # Frontend UI
+     ```
+   - Or map to custom ports:
+     ```yaml
+     ports:
+       - "8080:5252"  # API on host port 8080
+       - "8081:5253"  # UI on host port 8081
+     ```
+
+3. **Add network configuration (optional):**
+   - If you want network isolation, add:
+     ```yaml
+     networks:
+       - metadatarr_network
+     ```
+   - And define at bottom:
+     ```yaml
+     networks:
+       metadatarr_network:
+         driver: bridge
+     ```
+
+4. **Remove or comment out volumes related to Tailscale:**
+   - Remove `./tailscale-data:/var/lib/tailscale` from metadatarr service
+
+5. **Update .env file:**
+   - Remove or comment out `TS_AUTHKEY` (no longer needed)
+   - Keep other variables like `METADATARR_INITIAL_API_KEY` if using them
+
+6. **Alternative: Use Traefik/Caddy for HTTPS**
+   - If you need HTTPS without Tailscale, add a reverse proxy:
+     ```yaml
+     proxy:
+       image: traefik:v2.10
+       ports:
+         - "80:80"
+         - "443:443"
+       volumes:
+         - /var/run/docker.sock:/var/run/docker.sock
+       labels:
+         - "traefik.http.routers.metadatarr.rule=Host(\`metadatarr.example.com\`)"
+         - "traefik.http.routers.metadatarr.entrypoints=websecure"
+         - "traefik.http.routers.metadatarr.tls=true"
+     ```
+
+**Note:** Without Tailscale's encryption, consider:
+- Running on a trusted local network
+- Using a separate reverse proxy with HTTPS
+- Implementing basic auth or additional security measures
+
+## Development
+
+Enable the `doctor` profile to run an AI agent with Docker access:
+
+```bash
+COMPOSE_PROFILES=doctor docker compose up -d
+```
+
+Set `CODEBASE_ROOT` in `.env` to mount your local codebase.
+
+## Security
+
+- API authentication via bearer token (bcrypt-hashed)
+- Only 1 active API key allowed at a time
+- Rotate keys via `POST /v1/auth/keys/rotate`
+- Revoke keys via `DELETE /v1/auth/keys`
+
+## License
+
+MIT
