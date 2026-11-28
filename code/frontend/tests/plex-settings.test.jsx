@@ -6,18 +6,49 @@ import PlexSettings from '../src/components/PlexSettings'
 const AUTH_URL = 'https://app.plex.tv/auth/?code=test'
 const PIN_ID = 'pin-123'
 
+const SERVERS = [
+  {
+    server_id: 'srv-local',
+    name: 'Local Server',
+    connections: [{ uri: 'http://10.0.0.5:32400', local: true, relay: false }],
+  },
+  {
+    server_id: 'srv-remote',
+    name: 'Remote Server',
+    connections: [{ uri: 'https://remote.example:32400', local: false, relay: false }],
+  },
+]
+
 const pathOf = (input) => new URL(String(input), 'http://localhost').pathname
 
 const installRoutes = (options = {}) => {
-  const state = { statusLinked: false, ...options }
+  const state = {
+    statusLinked: false,
+    selectedServer: null,
+    servers: SERVERS,
+    ...options,
+  }
   let pollCount = 0
+  const selectCalls = []
 
   global.fetch.mockImplementation(async (input, init = {}) => {
     const pathname = pathOf(input)
     const method = init.method || 'GET'
+    const body = init.body ? JSON.parse(init.body) : null
 
     if (pathname === '/api/v1/plex/status' && method === 'GET') {
-      return globalThis.jsonResponse({ linked: state.statusLinked })
+      return globalThis.jsonResponse({
+        linked: state.statusLinked,
+        selected_server: state.selectedServer,
+      })
+    }
+    if (pathname === '/api/v1/plex/servers' && method === 'GET') {
+      return globalThis.jsonResponse({ servers: state.servers })
+    }
+    if (pathname === '/api/v1/plex/servers/select' && method === 'POST') {
+      selectCalls.push(body)
+      state.selectedServer = body?.server_id ?? null
+      return globalThis.jsonResponse({ selected_server: state.selectedServer })
     }
     if (pathname === '/api/v1/plex/oauth/start' && method === 'POST') {
       return globalThis.jsonResponse({ auth_url: AUTH_URL, pin_id: PIN_ID })
@@ -29,7 +60,11 @@ const installRoutes = (options = {}) => {
     return globalThis.jsonResponse({})
   })
 
-  return { state, getPollCount: () => pollCount }
+  return {
+    state,
+    getPollCount: () => pollCount,
+    getSelectCalls: () => selectCalls,
+  }
 }
 
 afterEach(() => {
@@ -156,5 +191,58 @@ describe('plex settings page', () => {
 
     expect(getPollCount()).toBe(pollsAtUnmount)
     expect(global.fetch.mock.calls.length).toBe(callsAtUnmount)
+  })
+
+  it('renders a labeled server picker from discovered servers when linked', async () => {
+    installRoutes({ statusLinked: true })
+    render(<PlexSettings />)
+
+    const select = await screen.findByLabelText('Plex server')
+    const options = Array.from(select.querySelectorAll('option')).map(
+      (option) => option.textContent,
+    )
+    expect(options).toEqual(['Choose a Plex server', 'Local Server', 'Remote Server'])
+  })
+
+  it('shows the unset prompt when no server is selected', async () => {
+    installRoutes({ statusLinked: true, selectedServer: null })
+    render(<PlexSettings />)
+
+    const select = await screen.findByLabelText('Plex server')
+    expect(select.value).toBe('')
+  })
+
+  it('preselects the persisted server after a reload-style mount', async () => {
+    installRoutes({ statusLinked: true, selectedServer: 'srv-remote' })
+    render(<PlexSettings />)
+
+    const select = await screen.findByLabelText('Plex server')
+    await waitFor(() => expect(select.value).toBe('srv-remote'))
+  })
+
+  it('falls back to the unset prompt when the persisted id is no longer discovered', async () => {
+    installRoutes({
+      statusLinked: true,
+      selectedServer: 'srv-removed',
+      servers: [SERVERS[0]],
+    })
+    render(<PlexSettings />)
+
+    const select = await screen.findByLabelText('Plex server')
+    await waitFor(() => expect(select.value).toBe(''))
+  })
+
+  it('selects a server with its server_id and shows confirmation', async () => {
+    const { getSelectCalls } = installRoutes({
+      statusLinked: true,
+      selectedServer: null,
+    })
+    render(<PlexSettings />)
+
+    const select = await screen.findByLabelText('Plex server')
+    fireEvent.change(select, { target: { value: 'srv-local' } })
+
+    await waitFor(() => expect(getSelectCalls()).toEqual([{ server_id: 'srv-local' }]))
+    expect(await screen.findByText('Plex server updated.')).toBeTruthy()
   })
 })

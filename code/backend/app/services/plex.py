@@ -21,6 +21,7 @@ PLEX_AUTH_FALLBACK_URL = "https://plex.tv/link"
 CLIENT_IDENTIFIER_KEY = "plex_client_identifier"
 PRODUCT_NAME_KEY = "plex_product_name"
 PLEX_TOKEN_KEY = "plex_auth_token"
+SELECTED_SERVER_KEY = "plex_selected_server"
 
 
 def _token_cipher() -> Fernet:
@@ -54,6 +55,7 @@ class PlexConnection:
 
 @dataclass(frozen=True)
 class PlexServer:
+    server_id: str
     name: str
     connections: list[PlexConnection]
 
@@ -132,14 +134,15 @@ class PlexService:
         return result.scalar_one_or_none() is not None
 
     async def clear_token(self) -> None:
-        """Delete the stored Plex token if present."""
-        result = await self.db.execute(
-            select(Setting).where(Setting.key == PLEX_TOKEN_KEY)
-        )
-        token_setting = result.scalar_one_or_none()
+        """Delete the stored Plex token and selection if present."""
+        for key in (PLEX_TOKEN_KEY, SELECTED_SERVER_KEY):
+            result = await self.db.execute(
+                select(Setting).where(Setting.key == key)
+            )
+            setting = result.scalar_one_or_none()
 
-        if token_setting:
-            await self.db.delete(token_setting)
+            if setting:
+                await self.db.delete(setting)
 
         await self.db.commit()
 
@@ -309,6 +312,7 @@ class PlexService:
             )
 
         servers: list[PlexServer] = []
+        seen_ids: set[str] = set()
         for resource in payload:
             if not isinstance(resource, dict):
                 continue
@@ -343,9 +347,82 @@ class PlexService:
                 product = resource.get("product")
                 name = product if isinstance(product, str) and product else "Plex Media Server"
 
-            servers.append(PlexServer(name=name, connections=connections))
+            server_id = self._resolve_server_id(resource, name, connections)
+            if server_id in seen_ids:
+                continue
+            seen_ids.add(server_id)
+
+            servers.append(
+                PlexServer(server_id=server_id, name=name, connections=connections)
+            )
 
         return servers
+
+    @staticmethod
+    def _resolve_server_id(
+        resource: dict, name: str, connections: list[PlexConnection]
+    ) -> str:
+        """Derive a stable server id, preferring Plex resource identifiers."""
+        client_identifier = resource.get("clientIdentifier")
+        if isinstance(client_identifier, str) and client_identifier:
+            return client_identifier
+
+        machine_identifier = resource.get("machineIdentifier")
+        if isinstance(machine_identifier, str) and machine_identifier:
+            return machine_identifier
+
+        preferred_uri = connections[0].uri if connections else ""
+        return f"{name}@{preferred_uri}"
+
+    async def get_selected_server(self) -> Optional[str]:
+        """Return the persisted selected server id, or None when unset."""
+        result = await self.db.execute(
+            select(Setting).where(Setting.key == SELECTED_SERVER_KEY)
+        )
+        selected_setting = result.scalar_one_or_none()
+        return selected_setting.value if selected_setting else None
+
+    async def set_selected_server(self, server_id: str) -> str:
+        """Persist the chosen Plex server id after validating it against discovery."""
+        if not isinstance(server_id, str) or not server_id.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="server_id must be a non-empty string",
+            )
+
+        try:
+            token = await self.get_token()
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Plex token storage is not configured",
+            ) from exc
+
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Plex account is not linked",
+            )
+
+        servers = await self.discover_servers()
+        if not any(server.server_id == server_id for server in servers):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Plex server not found",
+            )
+
+        result = await self.db.execute(
+            select(Setting).where(Setting.key == SELECTED_SERVER_KEY)
+        )
+        selected_setting = result.scalar_one_or_none()
+
+        if selected_setting:
+            selected_setting.value = server_id
+        else:
+            self.db.add(Setting(key=SELECTED_SERVER_KEY, value=server_id))
+
+        await self.db.commit()
+        return server_id
 
     @staticmethod
     def _is_media_server(resource: dict) -> bool:

@@ -133,5 +133,10 @@ export const cleanupCache = () => apiFetch('/settings/cache/cleanup', { method: 
 
 // Plex endpoints
 export const getPlexStatus = () => apiFetch('/plex/status')
+export const getPlexServers = () => apiFetch('/plex/servers')
+export const selectPlexServer = (serverId) => apiFetch('/plex/servers/select', {
+  method: 'POST',
+  body: JSON.stringify({ server_id: serverId }),
+})
 export const startPlexOAuth = () => apiFetch('/plex/oauth/start', { method: 'POST' })
 export const pollPlexOAuth = (pinId) => apiFetch(`/plex/oauth/poll/${pinId}`)

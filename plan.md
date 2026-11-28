@@ -122,7 +122,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 6: add Plex server discovery through `GET https://clients.plex.tv/api/v2/resources` with local-first, relay-last ordering.
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 7: allow `plex` in source type validation and models while keeping manual token entry as fallback.
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 8: build Settings → Plex page with `Link Plex account`, waiting state, and clear encrypted-token note, matching the verified Curatarr flow.
-- [ ] [sprint:roadmap-reconciliation] Plex OAuth 9: add a server picker after OAuth using discovered servers and persist the selected server.
+- [x] [sprint:roadmap-reconciliation] Plex OAuth 9: add a server picker after OAuth using discovered servers and persist the selected server.
 - [ ] [sprint:roadmap-reconciliation] Plex OAuth 10: trigger Plex library rescan after MetaDatarr symlink/metadata changes.
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for FastAPI project scaffold with SQLAlchemy + SQLite.
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter).

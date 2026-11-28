@@ -84,13 +84,37 @@ curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/matches \
 ```
 
 ### Plex Link Status
-Reports whether a Plex account is linked. The response contains only `linked`; no token or client identifier is ever returned.
+Reports whether a Plex account is linked and which discovered server is selected. The response contains only `linked` and `selected_server`; no token or client identifier is ever returned.
 ```bash
 curl -X GET https://metadatarr.tail0307d.ts.net/api/v1/plex/status \
   -H "Authorization: Bearer your-api-key"
 ```
 ```json
-{"linked": true}
+{"linked": true, "selected_server": "3f2a1c9e-..."}
+```
+
+`selected_server` is `null` when no server has been chosen yet.
+
+### Plex Servers
+Lists the Plex Media Servers discovered for the linked account, local-first and relay-last. Each server exposes a stable `server_id` (taken from the Plex resource `clientIdentifier` or `machineIdentifier`), a display `name`, and its `connections`. No token or install client identifier is returned.
+```bash
+curl -X GET https://metadatarr.tail0307d.ts.net/api/v1/plex/servers \
+  -H "Authorization: Bearer your-api-key"
+```
+```json
+{"servers": [{"server_id": "3f2a1c9e-...", "name": "Main", "connections": [{"uri": "http://10.0.0.5:32400", "local": true, "relay": false}]}]}
+```
+
+### Select Plex Server
+Persists the chosen server for the linked account so the selection survives reloads. The `server_id` must match a currently discovered server; unknown ids are rejected and an unlinked account returns `409`. No token or install client identifier is returned.
+```bash
+curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/plex/servers/select \
+  -H "Authorization: Bearer your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{"server_id": "3f2a1c9e-..."}'
+```
+```json
+{"selected_server": "3f2a1c9e-..."}
 ```
 
 ## Volumes

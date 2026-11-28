@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link2, ShieldCheck, AlertCircle, CheckCircle } from 'lucide-react'
-import { getPlexStatus, startPlexOAuth, pollPlexOAuth } from '../api'
+import {
+  getPlexStatus,
+  getPlexServers,
+  selectPlexServer,
+  startPlexOAuth,
+  pollPlexOAuth,
+} from '../api'
 
 const POLL_INTERVAL_MS = 2000
 const MAX_ATTEMPTS = 150
+const UNSET_SERVER_VALUE = ''
 
 function PlexSettings() {
   const [linked, setLinked] = useState(false)
@@ -13,6 +20,10 @@ function PlexSettings() {
   const [authUrl, setAuthUrl] = useState(null)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
+  const [servers, setServers] = useState([])
+  const [serversLoading, setServersLoading] = useState(false)
+  const [selectedServer, setSelectedServer] = useState(null)
+  const [selecting, setSelecting] = useState(false)
 
   const mounted = useRef(true)
   const pollingRef = useRef(false)
@@ -34,7 +45,10 @@ function PlexSettings() {
     mounted.current = true
     getPlexStatus()
       .then((data) => {
-        if (mounted.current) setLinked(data.linked === true)
+        if (mounted.current) {
+          setLinked(data.linked === true)
+          setSelectedServer(data.selected_server ?? null)
+        }
       })
       .catch((err) => {
         if (mounted.current) setError(err.message || 'Failed to load Plex link status')
@@ -49,6 +63,54 @@ function PlexSettings() {
       clearTimer()
     }
   }, [])
+
+  useEffect(() => {
+    if (!linked) {
+      setServers([])
+      return undefined
+    }
+
+    let cancelled = false
+    setServersLoading(true)
+    getPlexServers()
+      .then((data) => {
+        if (cancelled || !mounted.current) return
+        setServers(Array.isArray(data?.servers) ? data.servers : [])
+      })
+      .catch((err) => {
+        if (cancelled || !mounted.current) return
+        setError(err.message || 'Failed to load Plex servers')
+      })
+      .finally(() => {
+        if (cancelled || !mounted.current) return
+        setServersLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [linked])
+
+  const handleServerChange = async (event) => {
+    const serverId = event.target.value
+    if (!serverId) return
+
+    setError(null)
+    setMessage(null)
+    setSelecting(true)
+
+    try {
+      await selectPlexServer(serverId)
+      const next = await getPlexStatus()
+      if (!mounted.current) return
+      setSelectedServer(next.selected_server ?? serverId)
+      setMessage('Plex server updated.')
+    } catch (err) {
+      if (mounted.current) setError(err.message || 'Failed to select Plex server')
+    } finally {
+      if (mounted.current) setSelecting(false)
+    }
+  }
 
   const handleLink = async () => {
     setError(null)
@@ -82,6 +144,7 @@ function PlexSettings() {
         const next = await getPlexStatus()
         if (!mounted.current) return
         setLinked(next.linked === true)
+        setSelectedServer(next.selected_server ?? null)
         setAuthUrl(null)
         setError(null)
         setMessage('Plex account linked.')
@@ -102,6 +165,11 @@ function PlexSettings() {
       }
     }
   }
+
+  const selectedServerValue =
+    selectedServer && servers.some((server) => server.server_id === selectedServer)
+      ? selectedServer
+      : UNSET_SERVER_VALUE
 
   if (loading) {
     return (
@@ -188,6 +256,35 @@ function PlexSettings() {
             </span>
           </div>
           <p className="text-emerald-400 text-sm">Plex account linked.</p>
+
+          <div className="p-4 bg-slate-900 rounded-lg">
+            <label
+              htmlFor="plex-server-select"
+              className="block text-slate-400 text-sm mb-2"
+            >
+              Plex server
+            </label>
+            {serversLoading ? (
+              <p className="text-slate-500 text-sm">Loading servers…</p>
+            ) : servers.length === 0 ? (
+              <p className="text-slate-500 text-sm">No Plex servers discovered.</p>
+            ) : (
+              <select
+                id="plex-server-select"
+                value={selectedServerValue}
+                onChange={handleServerChange}
+                disabled={selecting}
+                className="w-full bg-slate-800 border border-slate-700 text-slate-100 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:opacity-60"
+              >
+                <option value={UNSET_SERVER_VALUE}>Choose a Plex server</option>
+                {servers.map((server) => (
+                  <option key={server.server_id} value={server.server_id}>
+                    {server.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
       )}
 

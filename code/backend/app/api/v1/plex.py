@@ -1,5 +1,7 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -11,6 +13,7 @@ router = APIRouter()
 
 class PlexStatusResponse(BaseModel):
     linked: bool
+    selected_server: Optional[str]
 
 
 class PlexOAuthStartResponse(BaseModel):
@@ -29,6 +32,7 @@ class PlexConnectionResponse(BaseModel):
 
 
 class PlexServerResponse(BaseModel):
+    server_id: str
     name: str
     connections: list[PlexConnectionResponse]
 
@@ -37,14 +41,25 @@ class PlexServersResponse(BaseModel):
     servers: list[PlexServerResponse]
 
 
+class PlexSelectServerRequest(BaseModel):
+    server_id: str = Field(min_length=1)
+
+
+class PlexSelectServerResponse(BaseModel):
+    selected_server: str
+
+
 @router.get("/status", response_model=PlexStatusResponse)
 async def get_plex_status(
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
-    """Report whether a Plex account is linked."""
+    """Report whether a Plex account is linked and which server is selected."""
     service = PlexService(db)
-    return {"linked": await service.has_token()}
+    return {
+        "linked": await service.has_token(),
+        "selected_server": await service.get_selected_server(),
+    }
 
 
 @router.post("/oauth/start", response_model=PlexOAuthStartResponse)
@@ -81,6 +96,7 @@ async def get_plex_servers(
     return {
         "servers": [
             {
+                "server_id": server.server_id,
                 "name": server.name,
                 "connections": [
                     {
@@ -94,3 +110,15 @@ async def get_plex_servers(
             for server in servers
         ]
     }
+
+
+@router.post("/servers/select", response_model=PlexSelectServerResponse)
+async def select_plex_server(
+    payload: PlexSelectServerRequest,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Persist the chosen Plex Media Server for the linked account."""
+    service = PlexService(db)
+    server_id = await service.set_selected_server(payload.server_id)
+    return {"selected_server": server_id}

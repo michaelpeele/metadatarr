@@ -15,6 +15,7 @@ from app.services.plex import (
     PLEX_RESOURCES_URL,
     PLEX_TOKEN_KEY,
     PRODUCT_NAME_KEY,
+    SELECTED_SERVER_KEY,
     PlexService,
 )
 
@@ -272,8 +273,8 @@ def test_plex_status_reports_unlinked_on_fresh_db(client, auth_headers):
 
     assert response.status_code == 200
     body = response.json()
-    assert body == {"linked": False}
-    assert set(body.keys()) == {"linked"}
+    assert body == {"linked": False, "selected_server": None}
+    assert set(body.keys()) == {"linked", "selected_server"}
 
 
 def test_plex_status_reports_linked_when_token_saved(
@@ -289,8 +290,8 @@ def test_plex_status_reports_linked_when_token_saved(
 
     assert response.status_code == 200
     body = response.json()
-    assert body == {"linked": True}
-    assert set(body.keys()) == {"linked"}
+    assert body == {"linked": True, "selected_server": None}
+    assert set(body.keys()) == {"linked", "selected_server"}
     assert token not in response.text
     assert "plex_auth_token" not in response.text
     assert "plex_client_identifier" not in response.text
@@ -304,7 +305,7 @@ def test_plex_status_reports_linked_when_token_saved(
     ]["schema"]
     ref = status_schema["$ref"].split("/")[-1]
     properties = schema["components"]["schemas"][ref]["properties"]
-    assert set(properties.keys()) == {"linked"}
+    assert set(properties.keys()) == {"linked", "selected_server"}
 
 
 def test_plex_oauth_start_requires_api_key(client):
@@ -614,11 +615,12 @@ def test_plex_servers_success_headers_and_fields(
     body = response.json()
     assert set(body.keys()) == {"servers"}
     server = body["servers"][0]
-    assert set(server.keys()) == {"name", "connections"}
+    assert set(server.keys()) == {"server_id", "name", "connections"}
     connection = server["connections"][0]
     assert set(connection.keys()) == {"uri", "local", "relay"}
     assert DISTINCTIVE_TOKEN not in response.text
     assert "plex_auth_token" not in response.text
+    assert "plex_client_identifier" not in response.text
 
 
 def test_plex_servers_filters_non_server_resources(
@@ -814,7 +816,7 @@ def test_plex_servers_openapi_exposes_only_expected_fields(client, run_db, monke
         "$ref"
     ].split("/")[-1]
     server_props = schema["components"]["schemas"][server_ref]["properties"]
-    assert set(server_props.keys()) == {"name", "connections"}
+    assert set(server_props.keys()) == {"server_id", "name", "connections"}
 
     connection_ref = server_props["connections"]["items"]["$ref"].split("/")[-1]
     connection_props = schema["components"]["schemas"][connection_ref]["properties"]
@@ -822,3 +824,244 @@ def test_plex_servers_openapi_exposes_only_expected_fields(client, run_db, monke
 
     assert DISTINCTIVE_TOKEN not in response.text
     assert "plex_auth_token" not in response.text
+    assert "plex_client_identifier" not in response.text
+
+
+SELECTED_SERVER_ID = "client-abc"
+
+
+def _server_payload():
+    return [
+        {
+            "name": "Main",
+            "provides": ["server"],
+            "clientIdentifier": SELECTED_SERVER_ID,
+            "connections": [
+                {"uri": "http://10.0.0.5:32400", "local": True},
+                {"uri": "https://remote.example:32400"},
+            ],
+        }
+    ]
+
+
+def test_plex_select_requires_api_key(client):
+    response = client.post(
+        "/v1/plex/servers/select", json={"server_id": SELECTED_SERVER_ID}
+    )
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_select_without_token_returns_409_no_upstream(
+    client, auth_headers, run_db, monkeypatch
+):
+    calls = _install_plex_pin_stub(monkeypatch)
+
+    response = client.post(
+        "/v1/plex/servers/select",
+        json={"server_id": SELECTED_SERVER_ID},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 409
+    assert calls == []
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_select_rejects_blank_id(client, auth_headers, run_db, monkeypatch):
+    _save_distinctive_token(run_db, monkeypatch)
+    calls = _install_plex_pin_stub(
+        monkeypatch, response=StubPlexPinResponse(payload=_server_payload())
+    )
+
+    empty = client.post(
+        "/v1/plex/servers/select", json={"server_id": ""}, headers=auth_headers
+    )
+    whitespace = client.post(
+        "/v1/plex/servers/select", json={"server_id": "   "}, headers=auth_headers
+    )
+
+    assert empty.status_code == 422
+    assert whitespace.status_code == 422
+    assert calls == []
+
+
+def test_plex_select_unknown_id_returns_404(client, auth_headers, run_db, monkeypatch):
+    _save_distinctive_token(run_db, monkeypatch)
+    calls = _install_plex_pin_stub(
+        monkeypatch, response=StubPlexPinResponse(payload=_server_payload())
+    )
+
+    response = client.post(
+        "/v1/plex/servers/select",
+        json={"server_id": "does-not-exist"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 404
+    assert len(calls) == 1
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_select_persists_and_status_reports(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch, response=StubPlexPinResponse(payload=_server_payload())
+    )
+
+    response = client.post(
+        "/v1/plex/servers/select",
+        json={"server_id": SELECTED_SERVER_ID},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"selected_server": SELECTED_SERVER_ID}
+
+    row = run_db(lambda db: _read_setting(db, SELECTED_SERVER_KEY))
+    assert row is not None
+    assert row.value == SELECTED_SERVER_ID
+
+    status = client.get("/v1/plex/status", headers=auth_headers)
+    assert status.status_code == 200
+    assert status.json() == {"linked": True, "selected_server": SELECTED_SERVER_ID}
+
+    for body in (response.text, status.text):
+        assert DISTINCTIVE_TOKEN not in body
+        assert "plex_auth_token" not in body
+        assert "plex_client_identifier" not in body
+        assert "client_identifier" not in body
+
+
+def test_plex_servers_duplicate_names_disambiguated_by_stable_id(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "Dup",
+                    "provides": ["server"],
+                    "clientIdentifier": "id-one",
+                    "connections": [{"uri": "http://one:1"}],
+                },
+                {
+                    "name": "Dup",
+                    "provides": ["server"],
+                    "clientIdentifier": "id-two",
+                    "connections": [{"uri": "http://two:1"}],
+                },
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    servers = response.json()["servers"]
+    assert [s["name"] for s in servers] == ["Dup", "Dup"]
+    assert [s["server_id"] for s in servers] == ["id-one", "id-two"]
+
+
+def test_plex_servers_deduplicates_by_stable_id(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "Once",
+                    "provides": ["server"],
+                    "clientIdentifier": "same-id",
+                    "connections": [{"uri": "http://first:1"}],
+                },
+                {
+                    "name": "Twice",
+                    "provides": ["server"],
+                    "clientIdentifier": "same-id",
+                    "connections": [{"uri": "http://second:1"}],
+                },
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    servers = response.json()["servers"]
+    assert len(servers) == 1
+    assert servers[0]["name"] == "Once"
+    assert servers[0]["server_id"] == "same-id"
+
+
+def test_plex_servers_fallback_id_uses_name_and_preferred_uri(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "No Ids",
+                    "provides": ["server"],
+                    "connections": [
+                        {"uri": "relay-only", "relay": True},
+                        {"uri": "local-pref", "local": True},
+                    ],
+                }
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    server = response.json()["servers"][0]
+    assert server["server_id"] == "No Ids@local-pref"
+
+
+def test_clear_token_clears_selection(run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+
+    async def seed(db):
+        await PlexService(db).save_token("secret-plex-token")
+        db.add(Setting(key=SELECTED_SERVER_KEY, value=SELECTED_SERVER_ID))
+        await db.commit()
+
+    run_db(seed)
+
+    assert run_db(lambda db: PlexService(db).get_selected_server()) == SELECTED_SERVER_ID
+
+    run_db(_clear_token)
+
+    assert run_db(lambda db: PlexService(db).get_selected_server()) is None
+    assert run_db(lambda db: _read_setting(db, SELECTED_SERVER_KEY)) is None
+
+
+def test_plex_select_openapi_exposes_only_selected_server(client):
+    response = client.get("/v1/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    select_schema = schema["paths"]["/v1/plex/servers/select"]["post"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    ref = select_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"selected_server"}
+
+    select_path = str(schema["paths"]["/v1/plex/servers/select"])
+    assert "plex_auth_token" not in select_path
+    assert "client_identifier" not in select_path
+    assert "plex_client_identifier" not in select_path
