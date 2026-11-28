@@ -133,7 +133,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for image proxy endpoint (`GET /v1/images/{provider}/{path}`) — see [PLAN-image-proxy-endpoint.md](.project_documents/PLAN-image-proxy-endpoint.md).
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for request logging for stats — see [PLAN-request-logging-for-stats.md](.project_documents/PLAN-request-logging-for-stats.md).
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for React + Vite + Tailwind scaffold. — see [PLAN-react-vite-tailwind-scaffold.md](.project_documents/PLAN-react-vite-tailwind-scaffold.md).
-- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for multi-stage Dockerfile (Node build → Python + nginx).
+- [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for multi-stage Dockerfile (Node build → Python + nginx) — see [PLAN-multi-stage-dockerfile-node-build-python-nginx.md](.project_documents/PLAN-multi-stage-dockerfile-node-build-python-nginx.md).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for docker-compose.yml with arr_network.
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for no ports published to host (internal only).
 - [ ] [sprint:roadmap-reconciliation] Add TVDB provider adapter.
