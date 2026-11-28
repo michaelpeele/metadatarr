@@ -1,5 +1,6 @@
 import uuid
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from app.core.config import settings
 from app.models import Setting
 from app.services.plex import (
     CLIENT_IDENTIFIER_KEY,
+    PLEX_PIN_URL,
     PLEX_PRODUCT_NAME,
     PLEX_TOKEN_KEY,
     PRODUCT_NAME_KEY,
@@ -43,6 +45,48 @@ async def _has_token(db):
 
 async def _clear_token(db):
     await PlexService(db).clear_token()
+
+
+class StubPlexPinResponse:
+    def __init__(self, payload=None, status_code=201, text=None, json_error=None):
+        self._payload = payload
+        self.status_code = status_code
+        self._text = text if text is not None else ""
+        self._json_error = json_error
+        self.is_error = status_code >= 400
+
+    @property
+    def text(self):
+        return self._text
+
+    def json(self):
+        if self._json_error is not None:
+            raise self._json_error
+        return self._payload
+
+
+def _install_plex_pin_stub(monkeypatch, response=None, exc=None):
+    calls = []
+
+    class StubAsyncClient:
+        def __init__(self, *args, **kwargs):
+            self.timeout = kwargs.get("timeout")
+            self.closed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            self.closed = True
+
+        async def post(self, url, headers=None, json=None, data=None):
+            calls.append({"url": url, "headers": headers, "json": json, "data": data})
+            if exc is not None:
+                raise exc
+            return response
+
+    monkeypatch.setattr(httpx, "AsyncClient", StubAsyncClient)
+    return calls
 
 
 def test_first_access_creates_identifier_and_product(run_db):
@@ -253,3 +297,92 @@ def test_plex_status_reports_linked_when_token_saved(
     ref = status_schema["$ref"].split("/")[-1]
     properties = schema["components"]["schemas"][ref]["properties"]
     assert set(properties.keys()) == {"linked"}
+
+
+def test_plex_oauth_start_requires_api_key(client):
+    response = client.post("/v1/plex/oauth/start")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_oauth_start_returns_auth_url_and_pin_id_only(
+    client, auth_headers, run_db, monkeypatch
+):
+    identity = run_db(_get_identity)
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345, "code": "ABCD"}),
+    )
+
+    response = client.post("/v1/plex/oauth/start", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body.keys()) == {"auth_url", "pin_id"}
+    assert body["pin_id"] == "12345"
+    assert "ABCD" in body["auth_url"]
+    assert body["auth_url"].startswith("https://app.plex.tv/auth")
+    assert identity.client_identifier not in response.text
+    assert "client_identifier" not in response.text
+    assert "clientID" not in response.text
+    assert len(calls) == 1
+    assert calls[0]["url"] == PLEX_PIN_URL
+
+
+def test_plex_oauth_start_sends_required_headers(client, auth_headers, run_db, monkeypatch):
+    identity = run_db(_get_identity)
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 1, "code": "CODE"}),
+    )
+
+    response = client.post("/v1/plex/oauth/start", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert len(calls) == 1
+    headers = calls[0]["headers"]
+    assert headers["X-Plex-Product"] == identity.product_name
+    assert headers["X-Plex-Client-Identifier"] == identity.client_identifier
+    assert headers["Accept"] == "application/json"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"exc": httpx.TimeoutException("timeout")},
+        {"response": StubPlexPinResponse(payload={"error": "no"}, status_code=500, text="bad")},
+        {"response": StubPlexPinResponse(json_error=ValueError("bad json"))},
+        {"response": StubPlexPinResponse(payload={"id": 1})},
+    ],
+)
+def test_plex_oauth_start_controlled_failure_no_partial_state(
+    client, auth_headers, run_db, monkeypatch, failure
+):
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=failure.get("response"),
+        exc=failure.get("exc"),
+    )
+
+    response = client.post("/v1/plex/oauth/start", headers=auth_headers)
+
+    assert response.status_code in (502, 504)
+    assert len(calls) == 1
+    assert run_db(_has_token) is False
+    assert run_db(_read_token_value) is None
+
+
+def test_plex_oauth_start_openapi_exposes_only_expected_fields(client):
+    response = client.get("/v1/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    start_schema = schema["paths"]["/v1/plex/oauth/start"]["post"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    ref = start_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"auth_url", "pin_id"}
+    assert "client_identifier" not in str(schema["paths"]["/v1/plex/oauth/start"])
+    assert "clientID" not in str(schema["paths"]["/v1/plex/oauth/start"])
