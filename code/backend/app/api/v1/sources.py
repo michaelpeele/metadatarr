@@ -17,7 +17,7 @@ router = APIRouter()
 
 class SourceBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
-    source_type: str = Field(..., pattern="^(curatarr|splitarr|manual)$")
+    source_type: str = Field(..., pattern="^(curatarr|splitarr|manual|plex)$")
     base_path: str = Field(..., min_length=1)
     host_path: Optional[str] = None
 

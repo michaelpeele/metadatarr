@@ -82,7 +82,7 @@ class RegisteredSource(Base):
     
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(200), nullable=False, unique=True)
-    source_type = Column(String(50), nullable=False)  # 'curatarr', 'splitarr', 'manual'
+    source_type = Column(String(50), nullable=False)  # 'curatarr', 'splitarr', 'manual', 'plex'
     base_path = Column(String(1000), nullable=False)  # Container path to media root
     host_path = Column(String(1000), nullable=True)   # Host path for path translation
     is_active = Column(Boolean, default=True, nullable=False)

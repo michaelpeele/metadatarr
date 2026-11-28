@@ -55,6 +55,22 @@ def test_source_crud(client, auth_headers, run_db):
     assert run_db(count_sources) == 0
 
 
+def test_source_type_plex_accepted(client, auth_headers):
+    created = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={"name": "Plex Movies", "source_type": "plex", "base_path": "/media/plex"},
+    )
+    assert created.status_code == 201
+    source = created.json()
+    assert source["source_type"] == "plex"
+
+    listed = client.get("/v1/sources", headers=auth_headers)
+    assert listed.status_code == 200
+    persisted = next(item for item in listed.json() if item["id"] == source["id"])
+    assert persisted["source_type"] == "plex"
+
+
 def test_duplicate_source_name_rejected(client, auth_headers, source_factory):
     source_factory(name="Duplicate")
     duplicate = client.post(
