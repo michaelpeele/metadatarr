@@ -4,6 +4,24 @@
 
 ---
 
+## Session 11 — Plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter) (2026-11-28)
+
+**Goal:** Capture the existing provider abstraction (`BaseProvider` contract + `TMDBProvider` adapter) as an explicit, linked plan. Documentation-only; no source or runtime code modified, no container promotion required.
+
+**Changes:**
+- `.project_documents/PLAN-provider-adapter-abstraction.md` (new) — mirrors the FastAPI scaffold plan structure. Goal, Requirements (async `search`/`get_details`/`get_images` + provider identity contract named `BaseProvider` in DESIGN.md §14; `TMDBProvider` concrete details — base/image URLs, Bearer auth, `httpx.AsyncClient(timeout=30.0)`, key from `settings.INITIAL_API_KEY`; `get_tmdb_provider` DI boundary in `metadata.py`/`matches.py` raising 503 when unset; `StubTMDBProvider` override in `tests/conftest.py`; TVDB/OMDb/AniList + multi-provider merge extension path), File map, and verifiable unchecked acceptance criteria.
+- `plan.md` — linked line 128 to the new plan doc (marker left `- [ ]` until verification passed).
+- `.project_documents/PROGRESS.md` — this session note.
+
+**Verification (all green):**
+- `node scripts/test-plan-links.js` → passed.
+- `npm test` (repo root) → node suites + backend pytest + frontend Vitest passed; exit 0.
+- `git status` → only the three commit-scope files changed.
+
+**Next:** Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry).
+
+---
+
 ## Session 10 — Plex OAuth 8: Settings → Plex linking page (2026-11-28)
 
 **Goal:** Build the Settings → Plex page for MetaDatarr with a `Link Plex account` button, a waiting state while the Plex PIN is authorized, and a clear encrypted-token note, matching the verified Curatarr linking flow adapted to MetaDatarr's backend contract (`linked`-only, snake_case). Frontend-only source change; production gate requires a healthy container serving the new bundle through nginx.
@@ -431,3 +449,33 @@ Current work follows root [plan.md](../plan.md):
 - [x] `node scripts/test-plan-links.js` passes with the 0-count assertion in place; full `npm test` passes (node tests, 40 backend pytest, 15 frontend vitest).
 
 **Result:** Release sprint fully complete — every `[sprint:release]` task ticked. No application code changed.
+
+---
+
+## Session — Plex OAuth 9: server picker after OAuth (2026-11-28)
+
+**Goal:** Add a post-OAuth Plex Media Server picker backed by discovered servers, persist the selection server-side, and verify in production. Scope: `code/backend/app/services/plex.py`, `code/backend/app/api/v1/plex.py`, `code/backend/tests/test_runtime_plex.py`, `code/frontend/src/api.js`, `code/frontend/src/components/PlexSettings.jsx`, `code/frontend/tests/plex-settings.test.jsx`, `code/README.md`, and the single `plan.md` checkbox line.
+
+**Implementation:**
+- [x] Service: added `SELECTED_SERVER_KEY = "plex_selected_server"`; `PlexServer` now carries `server_id` (from resource `clientIdentifier`, then `machineIdentifier`, else deterministic `name@preferredUri`); dedupe by stable id; local-first/relay-last ordering unchanged.
+- [x] Service: `get_selected_server()` / `set_selected_server()` (Setting upsert + commit); blank id rejected (422); unlinked select rejected (409, no upstream); unknown id rejected (404); `clear_token()` also clears the selection.
+- [x] API: `PlexStatusResponse.selected_server`, `PlexServerResponse.server_id`, `POST /servers/select` (API key required, `server_id` min_length=1); no token/ciphertext/install client identifier in responses or OpenAPI.
+- [x] Frontend: `getPlexServers` / `selectPlexServer` helpers; labeled `<select>` picker in the linked section with unset prompt, persisted preselect, stale-id fallback, change→select→status refresh→confirmation, unmount guards.
+- [x] README: documented `selected_server`, `server_id`, and `POST /api/v1/plex/servers/select` with the no-token/no-client-identifier statement.
+
+**Verification (sandbox):**
+- [x] `python3 -m pytest code/backend/tests/test_runtime_plex.py -v` → 56 passed.
+- [x] `npm --prefix code/frontend test` → 25 passed (10 plex-settings).
+- [x] `npm test` (full root chain) → node scripts pass, backend 97 passed, frontend 25 passed.
+
+**Production verification gate (exact commands/results):**
+- [x] `cd code/frontend && npm run build` → built `dist/index.html`, `dist/assets/index-DjBuWLGp.css`, `dist/assets/index-Ds6__hGS.js`, `dist/favicon.svg`.
+- [x] `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` then `cp .looparr/metadatarr-dist.tar /tmp/metadatarr-dist.tar` → 225280 bytes.
+- [x] Inspected `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` (Docker Engine API PUT archive to `/var/www/html`, then nginx reload).
+- [x] `node /home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` → archive injected (HTTP 200), files listed, nginx reloaded.
+- [x] `docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' metadatarr` → `running healthy`.
+- [x] Asset hashes fetched from the production serving path `http://metadatarr.tail0307d.ts.net/` (tailscale serve → `http://127.0.0.1:5253`) match local `code/frontend/dist` for `index.html`, `favicon.svg`, `assets/index-DjBuWLGp.css`, `assets/index-Ds6__hGS.js` (all MATCH). Same four assets also MATCH when fetched from nginx inside the container at `http://127.0.0.1:5253/`.
+- [x] `GET /api/v1/auth/keys/status` responds through nginx: `401` (expected without a key; endpoint reachable, not 502/000). Via tailscale hostname the http→https 302 resolves to `401`.
+- [x] Environment note: host `127.0.0.1:5253` is published by the `ts-metadatarr` sidecar to container port 80, which has no listener (tailscale serve only binds 443), so host `127.0.0.1:5253` resets. The real UI/API path is the tailscale hostname (443 → `127.0.0.1:5253` nginx); verification used that path plus in-container nginx. No source defect; no raw `docker compose` used.
+
+**Result:** Implementation, docs, tests, and production verification pass. `plan.md` Plex OAuth 9 ticked.
