@@ -126,7 +126,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 10: trigger Plex library rescan after MetaDatarr symlink/metadata changes.
 - [x] (plan) [sprint:roadmap-reconciliation] Add explicit plan coverage for FastAPI project scaffold with SQLAlchemy + SQLite — see [PLAN-fastapi-scaffold-sqlalchemy-sqlite.md](.project_documents/PLAN-fastapi-scaffold-sqlalchemy-sqlite.md).
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter) — see [PLAN-provider-adapter-abstraction.md](.project_documents/PLAN-provider-adapter-abstraction.md).
-- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry).
+- [x] (plan) [sprint:roadmap-reconciliation] Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry) — see [PLAN-cache-layer-lazy-caching-ttl-expiry.md](.project_documents/PLAN-cache-layer-lazy-caching-ttl-expiry.md).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for search endpoint (`GET /v1/search`).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for movie detail endpoint (`GET /v1/movies/{id}`).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for TV show / season / episode detail endpoints.
