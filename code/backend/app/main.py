@@ -31,6 +31,11 @@ async def seed_initial_api_key() -> str | None:
 async def lifespan(app: FastAPI):
     # Startup
     await init_db()
+    # Import here to avoid circular imports, matching seed_initial_api_key style
+    from app.core.database import async_session_maker
+    from app.services.plex import PlexService
+    async with async_session_maker() as db:
+        await PlexService(db).get_client_identity()
     initial_key = await seed_initial_api_key()
     if initial_key:
         print(f"\n{'='*60}")

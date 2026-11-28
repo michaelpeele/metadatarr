@@ -111,6 +111,60 @@ Remaining work is the unchecked sprint tasks below. Steps 9-12 stay in the relea
   - [x] Move the clean draft to `.looparr/next_prompt.txt`, overwriting it.
   - [x] Record a short session note in `.project_documents/PROGRESS.md`.
 
+## Sprint: roadmap reconciliation
+Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in roadmap order.
+
+- [x] [sprint:roadmap-reconciliation] Plex OAuth 1: persist a unique Plex client identifier and product name per install.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 2: add server-side encrypted Plex token storage; never return the token to the browser.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 3: add `GET /api/v1/plex/status` reporting link state.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 4: add `POST /api/v1/plex/oauth/start` that creates a Plex classic PIN with `X-Plex-Product` and client identifier, then returns the auth URL (`app.plex.tv/auth` with code; `plex.tv/link` fallback) and pin id.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 5: add `GET /api/v1/plex/oauth/poll/{pinId}` that polls the PIN, stores the claimed token encrypted, and returns link status only.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 6: add Plex server discovery through `GET https://clients.plex.tv/api/v2/resources` with local-first, relay-last ordering.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 7: allow `plex` in source type validation and models while keeping manual token entry as fallback.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 8: build Settings → Plex page with `Link Plex account`, waiting state, and clear encrypted-token note, matching the verified Curatarr flow.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 9: add a server picker after OAuth using discovered servers and persist the selected server.
+- [ ] [sprint:roadmap-reconciliation] Plex OAuth 10: trigger Plex library rescan after MetaDatarr symlink/metadata changes.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for FastAPI project scaffold with SQLAlchemy + SQLite.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for search endpoint (`GET /v1/search`).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for movie detail endpoint (`GET /v1/movies/{id}`).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for TV show / season / episode detail endpoints.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for image proxy endpoint (`GET /v1/images/{provider}/{path}`).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for request logging for stats.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for React + Vite + Tailwind scaffold.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for multi-stage Dockerfile (Node build → Python + nginx).
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for docker-compose.yml with arr_network.
+- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for no ports published to host (internal only).
+- [ ] [sprint:roadmap-reconciliation] Add TVDB provider adapter.
+- [ ] [sprint:roadmap-reconciliation] Add OMDb provider adapter.
+- [ ] [sprint:roadmap-reconciliation] Add AniList provider adapter (anime).
+- [ ] [sprint:roadmap-reconciliation] Add multi-provider search (query all enabled providers, merge).
+- [ ] [sprint:roadmap-reconciliation] Add provider API key encryption at rest.
+- [ ] [sprint:roadmap-reconciliation] Add bulk metadata import (pre-cache entire library).
+- [ ] [sprint:roadmap-reconciliation] Add background cache refresh for frequently-accessed entries.
+- [ ] [sprint:roadmap-reconciliation] Add request log retention / rotation.
+- [ ] [sprint:roadmap-reconciliation] Add CORS lockdown (explicit allowed origins).
+- [ ] [sprint:roadmap-reconciliation] Add rate limiting on API endpoints.
+- [ ] [sprint:roadmap-reconciliation] Add HTTPS support (TLS termination or reverse proxy config).
+- [ ] [sprint:roadmap-reconciliation] Add input validation / sanitization on all endpoints.
+- [ ] [sprint:roadmap-reconciliation] Add SQL injection audit.
+- [ ] [sprint:roadmap-reconciliation] Add API key rate limiting (per-key request quotas).
+- [ ] [sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).
+- [ ] [sprint:roadmap-reconciliation] Add environment variable / secrets handling audit.
+- [ ] [sprint:roadmap-reconciliation] Add SECURITY.md for GitHub disclosure policy.
+- [ ] [sprint:roadmap-reconciliation] Add dependency vulnerability scanning (pip-audit, npm audit).
+- [ ] [sprint:roadmap-reconciliation] Expand README with setup instructions, screenshots, and API docs.
+- [ ] [sprint:roadmap-reconciliation] Add contributing guidelines.
+- [ ] [sprint:roadmap-reconciliation] Add issue templates.
+- [ ] [sprint:roadmap-reconciliation] Add CI/CD lint and test jobs alongside Docker build.
+- [ ] [sprint:roadmap-reconciliation] Add versioning strategy (semver).
+
+## Deferred / parked roadmap items
+- [ ] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.
+- [ ] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
+- [ ] [sprint:deferred] Plugin system — let third parties add provider adapters.
+
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
 
