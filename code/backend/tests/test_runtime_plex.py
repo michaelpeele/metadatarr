@@ -12,6 +12,7 @@ from app.services.plex import (
     PLEX_PIN_CHECK_URL,
     PLEX_PIN_URL,
     PLEX_PRODUCT_NAME,
+    PLEX_RESOURCES_URL,
     PLEX_TOKEN_KEY,
     PRODUCT_NAME_KEY,
     PlexService,
@@ -544,3 +545,280 @@ def test_plex_oauth_poll_openapi_exposes_only_linked(client):
     assert set(properties.keys()) == {"linked"}
     assert "plex_auth_token" not in str(schema["paths"]["/v1/plex/oauth/poll/{pin_id}"])
     assert "token" not in properties
+
+
+DISTINCTIVE_TOKEN = "DISTINCTIVE_FAKE_PLEX_TOKEN_9f3a7c"
+
+
+def _save_distinctive_token(run_db, monkeypatch, token=DISTINCTIVE_TOKEN):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _save_token(db, token))
+    return key
+
+
+def test_plex_servers_requires_api_key(client):
+    response = client.get("/v1/plex/servers")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_servers_without_token_returns_409_no_upstream(
+    client, auth_headers, run_db, monkeypatch
+):
+    calls = _install_plex_pin_stub(monkeypatch)
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 409
+    assert calls == []
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_servers_success_headers_and_fields(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    identity = run_db(_get_identity)
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "Main",
+                    "provides": ["server"],
+                    "product": "Plex Media Server",
+                    "connections": [
+                        {"uri": "http://10.0.0.5:32400", "local": True},
+                        {"uri": "https://remote.example:32400"},
+                        {"uri": "http://relay.plex.direct:32400", "relay": True},
+                    ],
+                }
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["url"] == PLEX_RESOURCES_URL
+    headers = calls[0]["headers"]
+    assert headers["X-Plex-Token"] == DISTINCTIVE_TOKEN
+    assert headers["X-Plex-Product"] == identity.product_name
+    assert headers["X-Plex-Client-Identifier"] == identity.client_identifier
+    assert headers["Accept"] == "application/json"
+
+    body = response.json()
+    assert set(body.keys()) == {"servers"}
+    server = body["servers"][0]
+    assert set(server.keys()) == {"name", "connections"}
+    connection = server["connections"][0]
+    assert set(connection.keys()) == {"uri", "local", "relay"}
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_servers_filters_non_server_resources(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {"name": "No Provides", "connections": [{"uri": "http://x:1"}]},
+                {"name": "Web", "product": "Plex Web", "provides": ["client"]},
+                {"name": "Product Server", "product": "plex media server"},
+                {"name": "Provides Server", "provides": ["server"]},
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    servers = response.json()["servers"]
+    assert len(servers) == 2
+    assert servers[0]["name"] == "Product Server"
+    assert servers[1]["name"] == "Provides Server"
+    assert len(calls) == 1
+
+
+def test_plex_servers_ignores_malformed_entries(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                "not-a-dict",
+                123,
+                {"name": "Bad Connections", "provides": ["server"], "connections": "nope"},
+                {
+                    "name": "Bad Uri",
+                    "provides": ["server"],
+                    "connections": [
+                        "nope",
+                        {"uri": 42},
+                        {"uri": ""},
+                        {},
+                        {"uri": "http://ok:1"},
+                    ],
+                },
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    servers = response.json()["servers"]
+    assert len(servers) == 2
+    assert servers[0]["connections"] == []
+    assert servers[1]["connections"] == [
+        {"uri": "http://ok:1", "local": False, "relay": False}
+    ]
+
+
+def test_plex_servers_order_local_remote_relay(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "Ordered",
+                    "provides": ["server"],
+                    "connections": [
+                        {"uri": "relay-a", "relay": True},
+                        {"uri": "remote-a"},
+                        {"uri": "local-a", "local": True},
+                        {"uri": "remote-b"},
+                        {"uri": "local-b", "local": True},
+                        {"uri": "relay-b", "relay": True},
+                    ],
+                }
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    connections = response.json()["servers"][0]["connections"]
+    assert [c["uri"] for c in connections] == [
+        "local-a",
+        "local-b",
+        "remote-a",
+        "remote-b",
+        "relay-a",
+        "relay-b",
+    ]
+
+
+def test_plex_servers_deduplicates_connection_uris(
+    client, auth_headers, run_db, monkeypatch
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(
+            payload=[
+                {
+                    "name": "Dupes",
+                    "provides": ["server"],
+                    "connections": [
+                        {"uri": "http://dup:1", "relay": True},
+                        {"uri": "http://dup:1", "local": True},
+                        {"uri": "http://dup:1", "relay": True},
+                        {"uri": "http://other:1", "local": True},
+                    ],
+                }
+            ]
+        ),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 200
+    connections = response.json()["servers"][0]["connections"]
+    assert [c["uri"] for c in connections] == ["http://other:1", "http://dup:1"]
+    dup = [c for c in connections if c["uri"] == "http://dup:1"][0]
+    assert dup["relay"] is True
+    assert dup["local"] is False
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"exc": httpx.TimeoutException("timeout"), "status": 504},
+        {"response": StubPlexPinResponse(payload={"error": "no"}, status_code=500), "status": 502},
+        {"response": StubPlexPinResponse(json_error=ValueError("bad json")), "status": 502},
+        {"response": StubPlexPinResponse(payload={"not": "a list"}), "status": 502},
+    ],
+)
+def test_plex_servers_controlled_failure_no_token_leak(
+    client, auth_headers, run_db, monkeypatch, failure
+):
+    _save_distinctive_token(run_db, monkeypatch)
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=failure.get("response"),
+        exc=failure.get("exc"),
+    )
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == failure["status"]
+    assert len(calls) == 1
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_servers_fails_closed_without_encryption_key(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = _save_distinctive_token(run_db, monkeypatch)
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", None)
+    calls = _install_plex_pin_stub(monkeypatch)
+
+    response = client.get("/v1/plex/servers", headers=auth_headers)
+
+    assert response.status_code == 500
+    assert calls == []
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_servers_openapi_exposes_only_expected_fields(client, run_db, monkeypatch):
+    _save_distinctive_token(run_db, monkeypatch)
+
+    response = client.get("/v1/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    servers_schema = schema["paths"]["/v1/plex/servers"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    ref = servers_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"servers"}
+
+    server_ref = schema["components"]["schemas"][ref]["properties"]["servers"]["items"][
+        "$ref"
+    ].split("/")[-1]
+    server_props = schema["components"]["schemas"][server_ref]["properties"]
+    assert set(server_props.keys()) == {"name", "connections"}
+
+    connection_ref = server_props["connections"]["items"]["$ref"].split("/")[-1]
+    connection_props = schema["components"]["schemas"][connection_ref]["properties"]
+    assert set(connection_props.keys()) == {"uri", "local", "relay"}
+
+    assert DISTINCTIVE_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text

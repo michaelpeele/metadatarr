@@ -22,6 +22,21 @@ class PlexOAuthPollResponse(BaseModel):
     linked: bool
 
 
+class PlexConnectionResponse(BaseModel):
+    uri: str
+    local: bool
+    relay: bool
+
+
+class PlexServerResponse(BaseModel):
+    name: str
+    connections: list[PlexConnectionResponse]
+
+
+class PlexServersResponse(BaseModel):
+    servers: list[PlexServerResponse]
+
+
 @router.get("/status", response_model=PlexStatusResponse)
 async def get_plex_status(
     db: AsyncSession = Depends(get_db),
@@ -53,3 +68,29 @@ async def poll_plex_oauth(
     service = PlexService(db)
     linked = await service.poll_oauth_pin(pin_id)
     return {"linked": linked}
+
+
+@router.get("/servers", response_model=PlexServersResponse)
+async def get_plex_servers(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """Discover Plex Media Servers for the linked account."""
+    service = PlexService(db)
+    servers = await service.discover_servers()
+    return {
+        "servers": [
+            {
+                "name": server.name,
+                "connections": [
+                    {
+                        "uri": connection.uri,
+                        "local": connection.local,
+                        "relay": connection.relay,
+                    }
+                    for connection in server.connections
+                ],
+            }
+            for server in servers
+        ]
+    }

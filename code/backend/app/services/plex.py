@@ -15,6 +15,7 @@ from app.models import Setting
 PLEX_PRODUCT_NAME = "MetaDatarr"
 PLEX_PIN_URL = "https://plex.tv/api/v2/pins"
 PLEX_PIN_CHECK_URL = "https://plex.tv/api/v2/pins/{pin_id}"
+PLEX_RESOURCES_URL = "https://clients.plex.tv/api/v2/resources"
 PLEX_AUTH_URL = "https://app.plex.tv/auth"
 PLEX_AUTH_FALLBACK_URL = "https://plex.tv/link"
 CLIENT_IDENTIFIER_KEY = "plex_client_identifier"
@@ -42,6 +43,27 @@ class PlexIdentity:
 class PlexPin:
     pin_id: str
     auth_url: str
+
+
+@dataclass(frozen=True)
+class PlexConnection:
+    uri: str
+    local: bool
+    relay: bool
+
+
+@dataclass(frozen=True)
+class PlexServer:
+    name: str
+    connections: list[PlexConnection]
+
+
+def _connection_sort_tier(connection: PlexConnection) -> int:
+    if connection.relay:
+        return 2
+    if connection.local:
+        return 0
+    return 1
 
 
 class PlexService:
@@ -227,3 +249,110 @@ class PlexService:
                 detail="Plex token storage is not configured",
             ) from exc
         return True
+
+    async def discover_servers(self) -> list[PlexServer]:
+        """Discover Plex Media Servers for the linked account, local-first."""
+        try:
+            token = await self.get_token()
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Plex token storage is not configured",
+            ) from exc
+
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Plex account is not linked",
+            )
+
+        identity = await self.get_client_identity()
+        headers = {
+            "X-Plex-Token": token,
+            "X-Plex-Product": identity.product_name,
+            "X-Plex-Client-Identifier": identity.client_identifier,
+            "Accept": "application/json",
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(PLEX_RESOURCES_URL, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Plex resources request timed out",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex resources request failed",
+            ) from exc
+
+        if response.is_error:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex resources request failed",
+            )
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex resources response was invalid",
+            ) from exc
+
+        if not isinstance(payload, list):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex resources response was invalid",
+            )
+
+        servers: list[PlexServer] = []
+        for resource in payload:
+            if not isinstance(resource, dict):
+                continue
+            if not self._is_media_server(resource):
+                continue
+
+            raw_connections = resource.get("connections")
+            connections: list[PlexConnection] = []
+            seen_uris: set[str] = set()
+            if isinstance(raw_connections, list):
+                for connection in raw_connections:
+                    if not isinstance(connection, dict):
+                        continue
+                    uri = connection.get("uri")
+                    if not isinstance(uri, str) or not uri:
+                        continue
+                    if uri in seen_uris:
+                        continue
+                    seen_uris.add(uri)
+                    connections.append(
+                        PlexConnection(
+                            uri=uri,
+                            local=connection.get("local") is True,
+                            relay=connection.get("relay") is True,
+                        )
+                    )
+
+            connections.sort(key=_connection_sort_tier)
+
+            name = resource.get("name")
+            if not isinstance(name, str) or not name:
+                product = resource.get("product")
+                name = product if isinstance(product, str) and product else "Plex Media Server"
+
+            servers.append(PlexServer(name=name, connections=connections))
+
+        return servers
+
+    @staticmethod
+    def _is_media_server(resource: dict) -> bool:
+        provides = resource.get("provides")
+        if isinstance(provides, list) and "server" in provides:
+            return True
+        product = resource.get("product")
+        if isinstance(product, str) and product and product.casefold() == "plex media server".casefold():
+            return True
+        return False
