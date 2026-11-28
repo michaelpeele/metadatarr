@@ -128,7 +128,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter) — see [PLAN-provider-adapter-abstraction.md](.project_documents/PLAN-provider-adapter-abstraction.md).
 - [x] (plan) [sprint:roadmap-reconciliation] Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry) — see [PLAN-cache-layer-lazy-caching-ttl-expiry.md](.project_documents/PLAN-cache-layer-lazy-caching-ttl-expiry.md).
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for search endpoint (`GET /v1/search`) — see [PLAN-search-endpoint.md](.project_documents/PLAN-search-endpoint.md).
-- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for movie detail endpoint (`GET /v1/movies/{id}`).
+- [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for movie detail endpoint (`GET /v1/movies/{id}`) — see [PLAN-movie-detail-endpoint.md](.project_documents/PLAN-movie-detail-endpoint.md).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for TV show / season / episode detail endpoints.
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for image proxy endpoint (`GET /v1/images/{provider}/{path}`).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for request logging for stats.
