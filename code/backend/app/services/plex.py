@@ -1,13 +1,28 @@
 import uuid
 from dataclasses import dataclass
+from typing import Optional
+
+from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models import Setting
 
 PLEX_PRODUCT_NAME = "MetaDatarr"
 CLIENT_IDENTIFIER_KEY = "plex_client_identifier"
 PRODUCT_NAME_KEY = "plex_product_name"
+PLEX_TOKEN_KEY = "plex_auth_token"
+
+
+def _token_cipher() -> Fernet:
+    key = settings.PLEX_TOKEN_ENCRYPTION_KEY
+    if not key:
+        raise RuntimeError("PLEX_TOKEN_ENCRYPTION_KEY is not configured")
+    try:
+        return Fernet(key.encode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError("PLEX_TOKEN_ENCRYPTION_KEY is invalid") from exc
 
 
 @dataclass(frozen=True)
@@ -46,3 +61,49 @@ class PlexService:
             client_identifier=client_identifier,
             product_name=product_name,
         )
+
+    async def save_token(self, token: str) -> None:
+        """Encrypt and persist the Plex token."""
+        ciphertext = _token_cipher().encrypt(token.encode("utf-8")).decode("utf-8")
+        result = await self.db.execute(
+            select(Setting).where(Setting.key == PLEX_TOKEN_KEY)
+        )
+        token_setting = result.scalar_one_or_none()
+
+        if token_setting:
+            token_setting.value = ciphertext
+        else:
+            self.db.add(Setting(key=PLEX_TOKEN_KEY, value=ciphertext))
+
+        await self.db.commit()
+
+    async def get_token(self) -> Optional[str]:
+        """Return the decrypted Plex token, or None when none is stored."""
+        result = await self.db.execute(
+            select(Setting).where(Setting.key == PLEX_TOKEN_KEY)
+        )
+        token_setting = result.scalar_one_or_none()
+
+        if not token_setting:
+            return None
+
+        return _token_cipher().decrypt(token_setting.value.encode("utf-8")).decode("utf-8")
+
+    async def has_token(self) -> bool:
+        """Report whether a Plex token row exists."""
+        result = await self.db.execute(
+            select(Setting.key).where(Setting.key == PLEX_TOKEN_KEY)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def clear_token(self) -> None:
+        """Delete the stored Plex token if present."""
+        result = await self.db.execute(
+            select(Setting).where(Setting.key == PLEX_TOKEN_KEY)
+        )
+        token_setting = result.scalar_one_or_none()
+
+        if token_setting:
+            await self.db.delete(token_setting)
+
+        await self.db.commit()

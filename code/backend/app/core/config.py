@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     
     # Auth
     INITIAL_API_KEY: Optional[str] = None
+
+    # Plex
+    PLEX_TOKEN_ENCRYPTION_KEY: Optional[str] = None
     
     model_config = SettingsConfigDict(
         env_file=".env",
