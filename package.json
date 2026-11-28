@@ -1,6 +1,7 @@
 {
   "name": "metadatarr",
   "private": true,
+  "description": "Centralized TMDB metadata cache for the *arr ecosystem",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",

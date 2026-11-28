@@ -149,3 +149,4 @@ Alpha gate: do not start this section before sprints above are complete and prod
 - [x] GET `http://127.0.0.1:4188/api/state` and confirm the MetaDatarr project still stores `githubRepoUrl` = `https://github.com/michaelpeele/metadatarr` and `dockerRepoUrl` = `https://github.com/users/michaelpeele/packages/container/package/metadatarr`.
 - [x] curl the GitHub repo URL and the Docker package-page URL (`curl -L`, record HTTP status; expected 200) and record the evidence; report and leave unchecked anything that fails — no fixes in this step.
 - [x] Run `node scripts/test-plan-links.js` after the plan edit; append the recorded evidence to `PROGRESS.md`.
+- [x] Add a description to the repo and package of what metadatarr is
