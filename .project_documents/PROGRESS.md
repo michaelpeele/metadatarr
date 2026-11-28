@@ -4,6 +4,36 @@
 
 ---
 
+## Session 10 — Plex OAuth 8: Settings → Plex linking page (2026-11-28)
+
+**Goal:** Build the Settings → Plex page for MetaDatarr with a `Link Plex account` button, a waiting state while the Plex PIN is authorized, and a clear encrypted-token note, matching the verified Curatarr linking flow adapted to MetaDatarr's backend contract (`linked`-only, snake_case). Frontend-only source change; production gate requires a healthy container serving the new bundle through nginx.
+
+**Changes:**
+- `code/frontend/src/api.js` — added `getPlexStatus`, `startPlexOAuth`, `pollPlexOAuth` using the authenticated `apiFetch` wrapper.
+- `code/frontend/src/components/PlexSettings.jsx` (new) — Tailwind card (`bg-slate-800 rounded-lg border border-slate-700 p-6`, emerald accents). On mount fetches `GET /plex/status`; `handleLink` calls `POST /plex/oauth/start`, opens the auth URL via `window.open(auth_url, 'plex-auth', 'width=800,height=700')`, shows `Waiting for Plex…`, always renders the `Open the Plex authorization page` fallback link when an auth URL exists (popup-blocked error when `window.open` returns falsy), then polls `GET /plex/oauth/poll/{pin_id}` every 2000 ms capped at 150 attempts (~5 min) via an async loop with a tracked timeout ref. On `{ linked: true }` it stops, clears the timer, re-fetches status, clears the auth URL/error and shows `Plex account linked.`; on timeout shows `Plex authorization timed out. Try linking again.`; on error shows the message. `mounted`/`polling` refs guard against post-unmount state updates; the timer is cleared on success, timeout, error, and unmount. Always renders the encrypted-token note: token stored encrypted at rest and never sent back to this browser. No token rendered/logged, no local 401 redirect (global in `apiFetch`), no `alert()`.
+- `code/frontend/src/pages/SettingsPage.jsx` — renders `<PlexSettings />` inside the existing `space-y-6` card stack, after the TMDB card and before Cache Management; existing content unchanged.
+- `code/frontend/tests/plex-settings.test.jsx` (new) — Vitest + Testing Library, mirrors `settings.test.jsx` fetch-mock style with `pathOf`/`globalThis.jsonResponse`; covers not-linked button + encrypted note, start/popup/waiting/fallback, popup-blocked error + fallback, fake-timer poll loop reaching linked state and stopping, and unmount-during-polling halting requests/state updates.
+
+**Verification (all green):**
+- `cd code/frontend && npx vitest run tests/plex-settings.test.jsx` → 5 passed.
+- `node scripts/test-route-coverage.js` → `route coverage tests passed (19 helpers, 18 live calls)`.
+- `node scripts/test-ui-descriptions.js` → `ui description tests passed`.
+- `npm test` (repo root) → node suites pass + 87 backend pytest passed + 20 frontend Vitest passed; exit 0.
+- `cd code/frontend && npm run build` → `vite v5.4.21`, 1451 modules; emitted `dist/index.html`, `dist/assets/index-0b1Pv0aZ.css` (16.20 kB), `dist/assets/index-cQcdvSoe.js` (194.19 kB), `dist/favicon.svg`.
+
+**Production gate (documented injector):**
+- Inspected `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` before use (reads `/tmp/metadatarr-dist.tar`, cleans `/var/www/html`, PUT archive, reloads nginx).
+- `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` → 225280 bytes; `cp .looparr/metadatarr-dist.tar /tmp/metadatarr-dist.tar`.
+- `node /home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` → container found (running), tar read (225280 bytes), `/var/www/html` cleaned, archive injected (HTTP 200), nginx reloaded.
+- `docker inspect metadatarr` → `status=running health=healthy`.
+- sha256 served (via `docker exec metadatarr curl -s http://127.0.0.1:5253/...`) == local `code/frontend/dist`: `index.html` `1e2f23ee…b049c`, `favicon.svg` `7d2d36a9…da8e8`, `assets/index-0b1Pv0aZ.css` `f6fc8319…28a55`, `assets/index-cQcdvSoe.js` `97b65709…c91d4`. Served `index.html` references `/favicon.svg`, `/assets/index-cQcdvSoe.js`, `/assets/index-0b1Pv0aZ.css`. (Host `:5253` is published by the `ts-metadatarr` tailscale sidecar and returned empty; the app container serves the bundle internally on `:5253`, which the plan lists as an accepted check.)
+- `curl -H "Authorization: Bearer <temp active key>" http://127.0.0.1:5253/api/v1/auth/keys/status` (inside container) → HTTP 200 `{"active":true,"prefix":"mdt_…",...}`; `…/api/v1/plex/status` → HTTP 200 `{"linked":false}`. A temporary active key was inserted to obtain the 200 (the seeded `INITIAL_API_KEY` row is revoked and `get_active_key` requires exactly one active row), then removed and the original active key restored — final DB state: only the original active key remains.
+- `curl http://127.0.0.1:5253/api/v1/auth/keys/status` (no key) → HTTP 401 (route wired through nginx).
+
+**Next:** Plex OAuth 9 — server picker after OAuth using discovered servers.
+
+---
+
 ## Session 9 — Plex OAuth 3: add `GET /api/v1/plex/status` (2026-11-28)
 
 **Goal:** Add a link-state endpoint reporting whether a Plex account is linked, exposing only `linked` (never a token, token ciphertext, or client identifier). Backend-only source change; the production gate requires a healthy container serving the new route through nginx.

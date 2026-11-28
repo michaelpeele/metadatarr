@@ -130,3 +130,8 @@ export const updateSettings = (data) => apiFetch('/settings', {
   body: JSON.stringify(data),
 })
 export const cleanupCache = () => apiFetch('/settings/cache/cleanup', { method: 'POST' })
+
+// Plex endpoints
+export const getPlexStatus = () => apiFetch('/plex/status')
+export const startPlexOAuth = () => apiFetch('/plex/oauth/start', { method: 'POST' })
+export const pollPlexOAuth = (pinId) => apiFetch(`/plex/oauth/poll/${pinId}`)

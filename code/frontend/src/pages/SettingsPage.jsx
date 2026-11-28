@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import { Key, Database, Trash2, RotateCw, AlertCircle, CheckCircle, Settings as SettingsIcon } from 'lucide-react'
-import { 
-  getSettings, 
-  updateSettings, 
-  cleanupCache, 
-  getKeyStatus, 
-  rotateApiKey, 
+import PlexSettings from '../components/PlexSettings'
+import {
+  getSettings,
+  updateSettings,
+  cleanupCache,
+  getKeyStatus,
+  rotateApiKey,
   revokeApiKey,
   createApiKey,
   setApiKey as saveApiKey,
-  clearApiKey 
+  clearApiKey
 } from '../api'
 
 function SettingsPage({ onApiKeyCleared }) {
@@ -330,6 +331,9 @@ function SettingsPage({ onApiKeyCleared }) {
             </div>
           </form>
         )}
+
+        {/* Plex Linking */}
+        <PlexSettings />
 
         {/* Cache Management */}
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
