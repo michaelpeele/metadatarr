@@ -4,6 +4,39 @@
 
 ---
 
+## Session 9 — Plex OAuth 3: add `GET /api/v1/plex/status` (2026-11-28)
+
+**Goal:** Add a link-state endpoint reporting whether a Plex account is linked, exposing only `linked` (never a token, token ciphertext, or client identifier). Backend-only source change; the production gate requires a healthy container serving the new route through nginx.
+
+**Sandbox verification (all green):**
+- `python3 -m pytest code/backend/tests/test_runtime_plex.py -v` → 15 passed.
+- `python3 -m pytest code/backend/tests -v` → 77 passed.
+- `npm test` (repo root) → node suites pass + 77 backend + 55 runtime + 15 frontend Vitest; exit 0.
+- `cd code/frontend && npm run build` → `vite v5.4.21`, 1450 modules; emitted `dist/index.html`, `dist/assets/index-CfRWDH3z.js` (189.56 kB), `dist/assets/index-MAZOhmA3.css` (16.16 kB), `dist/favicon.svg`.
+
+**Production recovery (container was crash-looping on arrival):**
+- On arrival `docker inspect metadatarr` → `status=restarting health=unhealthy`. Logs: `ModuleNotFoundError: No module named 'app.services.plex'` — a prior partial session had injected `app/api/v1/plex.py` and an updated `app/api/v1/__init__.py` into the running container but not `app/services/plex.py`. The running image `metadatarr:latest` is dated 2026-09-09 and predates Plex OAuth 1-3.
+- Fix with plain Docker (no compose): `docker stop metadatarr`; `docker cp code/backend/app/. metadatarr:/app/app/` (full current source). Restart then failed with `ModuleNotFoundError: No module named 'cryptography'` (the dependency added in Plex OAuth 2 is absent from the stale image).
+- Installed `cryptography` into the container writable layer (persists across stop/start): `docker run --rm -v /tmp/cryptolib:/out python:3.11-slim sh -c "pip install --no-cache-dir --target /out 'cryptography>=42.0.0'"` → cryptography 50.0.2 + cffi 2.1.1 + pycparser 3.12 (cpython-311-aarch64); `docker cp /tmp/cryptolib/. metadatarr:/usr/local/lib/python3.11/site-packages/`; re-copied the app source; `docker start metadatarr`.
+- `docker inspect metadatarr` → `status=running health=healthy`; logs show `Application startup complete`, `Uvicorn running on http://127.0.0.1:8000`, `GET /health HTTP/1.1 200 OK`.
+
+**Frontend promotion (documented injector):**
+- `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` → 215040 bytes; `cp .looparr/metadatarr-dist.tar /tmp/metadatarr-dist.tar`.
+- Inspected `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` before use.
+- `node /home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` → container found (running), tar read (215040 bytes), `/var/www/html` cleaned, archive injected (HTTP 200), nginx reloaded.
+
+**Production verification (through nginx, port 5253):**
+- `docker inspect metadatarr` → `status=running running=true health=healthy`.
+- sha256 served == local `code/frontend/dist`: `index.html` `ca6199d3…52c24`, `favicon.svg` `7d2d36a9…da8e8`, `assets/index-CfRWDH3z.js` `a05d9096…98a10`, `assets/index-MAZOhmA3.css` `15058417…3709`. Served `index.html` references `/favicon.svg`, `/assets/index-CfRWDH3z.js`, `/assets/index-MAZOhmA3.css`.
+- `curl -H "Authorization: Bearer <seeded INITIAL_API_KEY>" http://127.0.0.1:5253/api/v1/auth/keys/status` → HTTP 200 `{"active":true,"prefix":"metadatarr-test-",...}`.
+- `curl -H "Authorization: Bearer <seeded INITIAL_API_KEY>" http://127.0.0.1:5253/api/v1/plex/status` → HTTP 200 `{"linked":false}`.
+- `curl http://127.0.0.1:5253/api/v1/plex/status` (no key) → HTTP 401 `{"detail":"Missing Authorization header"}`.
+- `curl http://127.0.0.1:5253/api/v1/openapi.json` → `/v1/plex/status` GET 200 schema `PlexStatusResponse` properties `["linked"]`; the document contains no `plex_auth_token`, `client_identifier`, or `ciphertext`.
+
+**Next:** Plex OAuth 4 — `POST /api/v1/plex/oauth/start`.
+
+---
+
 ## Session 8 — Add repo/package description for MetaDatarr (2026-11-28)
 
 **Goal:** Add a concise, accurate description of MetaDatarr to the GitHub repository and the container package, keeping wording consistent with the README and the existing OCI label. Canonical description: `Centralized TMDB metadata cache for the *arr ecosystem`.

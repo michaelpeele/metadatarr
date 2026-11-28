@@ -116,7 +116,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 1: persist a unique Plex client identifier and product name per install.
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 2: add server-side encrypted Plex token storage; never return the token to the browser.
-- [ ] [sprint:roadmap-reconciliation] Plex OAuth 3: add `GET /api/v1/plex/status` reporting link state.
+- [x] [sprint:roadmap-reconciliation] Plex OAuth 3: add `GET /api/v1/plex/status` reporting link state.
 - [ ] [sprint:roadmap-reconciliation] Plex OAuth 4: add `POST /api/v1/plex/oauth/start` that creates a Plex classic PIN with `X-Plex-Product` and client identifier, then returns the auth URL (`app.plex.tv/auth` with code; `plex.tv/link` fallback) and pin id.
 - [ ] [sprint:roadmap-reconciliation] Plex OAuth 5: add `GET /api/v1/plex/oauth/poll/{pinId}` that polls the PIN, stores the claimed token encrypted, and returns link status only.
 - [ ] [sprint:roadmap-reconciliation] Plex OAuth 6: add Plex server discovery through `GET https://clients.plex.tv/api/v2/resources` with local-first, relay-last ordering.

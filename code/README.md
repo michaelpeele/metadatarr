@@ -83,6 +83,16 @@ curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/matches \
   }'
 ```
 
+### Plex Link Status
+Reports whether a Plex account is linked. The response contains only `linked`; no token or client identifier is ever returned.
+```bash
+curl -X GET https://metadatarr.tail0307d.ts.net/api/v1/plex/status \
+  -H "Authorization: Bearer your-api-key"
+```
+```json
+{"linked": true}
+```
+
 ## Volumes
 
 - **metadatarr_data:** SQLite database + image cache (persisted)

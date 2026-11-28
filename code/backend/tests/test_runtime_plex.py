@@ -206,3 +206,50 @@ def test_token_is_not_exposed_to_browser(client, auth_headers, run_db, monkeypat
         assert token not in body
         assert "plex_auth_token" not in body
         assert "plex_token" not in body
+
+
+def test_plex_status_requires_api_key(client):
+    response = client.get("/v1/plex/status")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_status_reports_unlinked_on_fresh_db(client, auth_headers):
+    response = client.get("/v1/plex/status", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"linked": False}
+    assert set(body.keys()) == {"linked"}
+
+
+def test_plex_status_reports_linked_when_token_saved(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    token = "secret-plex-token"
+
+    run_db(lambda db: _save_token(db, token))
+
+    response = client.get("/v1/plex/status", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"linked": True}
+    assert set(body.keys()) == {"linked"}
+    assert token not in response.text
+    assert "plex_auth_token" not in response.text
+    assert "plex_client_identifier" not in response.text
+    assert "client_identifier" not in response.text
+
+    openapi_response = client.get("/v1/openapi.json")
+    assert openapi_response.status_code == 200
+    schema = openapi_response.json()
+    status_schema = schema["paths"]["/v1/plex/status"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    ref = status_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"linked"}
