@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.models import Setting
 from app.services.plex import (
     CLIENT_IDENTIFIER_KEY,
+    PLEX_PIN_CHECK_URL,
     PLEX_PIN_URL,
     PLEX_PRODUCT_NAME,
     PLEX_TOKEN_KEY,
@@ -81,6 +82,12 @@ def _install_plex_pin_stub(monkeypatch, response=None, exc=None):
 
         async def post(self, url, headers=None, json=None, data=None):
             calls.append({"url": url, "headers": headers, "json": json, "data": data})
+            if exc is not None:
+                raise exc
+            return response
+
+        async def get(self, url, headers=None, params=None):
+            calls.append({"url": url, "headers": headers, "params": params})
             if exc is not None:
                 raise exc
             return response
@@ -386,3 +393,154 @@ def test_plex_oauth_start_openapi_exposes_only_expected_fields(client):
     assert set(properties.keys()) == {"auth_url", "pin_id"}
     assert "client_identifier" not in str(schema["paths"]["/v1/plex/oauth/start"])
     assert "clientID" not in str(schema["paths"]["/v1/plex/oauth/start"])
+
+
+def test_plex_oauth_poll_requires_api_key(client):
+    response = client.get("/v1/plex/oauth/poll/12345")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_oauth_poll_pending_returns_unlinked(
+    client, auth_headers, run_db, monkeypatch
+):
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345}),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"linked": False}
+    assert set(body.keys()) == {"linked"}
+    assert len(calls) == 1
+    assert calls[0]["url"] == PLEX_PIN_CHECK_URL.format(pin_id="12345")
+    assert run_db(_has_token) is False
+    assert run_db(_read_token_value) is None
+
+
+def test_plex_oauth_poll_claimed_persists_token_encrypted(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    token = "secret-plex-token"
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345, "authToken": token}),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"linked": True}
+    assert set(body.keys()) == {"linked"}
+    assert token not in response.text
+    assert "plex_auth_token" not in response.text
+    assert len(calls) == 1
+
+    row = run_db(lambda db: _read_setting(db, PLEX_TOKEN_KEY))
+    assert row is not None
+    assert row.value != token
+    assert token not in row.value
+    assert Fernet(key).decrypt(row.value.encode()) == token.encode()
+    assert run_db(_get_token) == token
+
+
+def test_plex_oauth_poll_already_linked_is_idempotent(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    token = "secret-plex-token"
+    run_db(lambda db: _save_token(db, token))
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345, "authToken": token}),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {"linked": True}
+    assert run_db(_get_token) == token
+
+
+def test_plex_oauth_poll_pending_when_already_linked_stays_linked(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    token = "secret-plex-token"
+    run_db(lambda db: _save_token(db, token))
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345}),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {"linked": True}
+    assert run_db(_get_token) == token
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"exc": httpx.TimeoutException("timeout")},
+        {"response": StubPlexPinResponse(payload={"error": "no"}, status_code=500, text="bad")},
+        {"response": StubPlexPinResponse(json_error=ValueError("bad json"))},
+    ],
+)
+def test_plex_oauth_poll_controlled_failure_no_partial_state(
+    client, auth_headers, run_db, monkeypatch, failure
+):
+    calls = _install_plex_pin_stub(
+        monkeypatch,
+        response=failure.get("response"),
+        exc=failure.get("exc"),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code in (502, 504)
+    assert len(calls) == 1
+    assert run_db(_has_token) is False
+    assert run_db(_read_token_value) is None
+
+
+def test_plex_oauth_poll_fails_closed_without_encryption_key(
+    client, auth_headers, run_db, monkeypatch
+):
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", None)
+    token = "secret-plex-token"
+    _install_plex_pin_stub(
+        monkeypatch,
+        response=StubPlexPinResponse(payload={"id": 12345, "authToken": token}),
+    )
+
+    response = client.get("/v1/plex/oauth/poll/12345", headers=auth_headers)
+
+    assert response.status_code == 500
+    assert run_db(_read_token_value) is None
+    assert token not in response.text
+
+
+def test_plex_oauth_poll_openapi_exposes_only_linked(client):
+    response = client.get("/v1/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    poll_schema = schema["paths"]["/v1/plex/oauth/poll/{pin_id}"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    ref = poll_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"linked"}
+    assert "plex_auth_token" not in str(schema["paths"]["/v1/plex/oauth/poll/{pin_id}"])
+    assert "token" not in properties

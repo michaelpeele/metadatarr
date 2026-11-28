@@ -14,6 +14,7 @@ from app.models import Setting
 
 PLEX_PRODUCT_NAME = "MetaDatarr"
 PLEX_PIN_URL = "https://plex.tv/api/v2/pins"
+PLEX_PIN_CHECK_URL = "https://plex.tv/api/v2/pins/{pin_id}"
 PLEX_AUTH_URL = "https://app.plex.tv/auth"
 PLEX_AUTH_FALLBACK_URL = "https://plex.tv/link"
 CLIENT_IDENTIFIER_KEY = "plex_client_identifier"
@@ -175,3 +176,54 @@ class PlexService:
             pin_id=str(pin_id),
             auth_url=self._build_auth_url(code),
         )
+
+    async def poll_oauth_pin(self, pin_id: str) -> bool:
+        """Poll a Plex PIN; persist the claimed token and report linked status."""
+        identity = await self.get_client_identity()
+        headers = {
+            "X-Plex-Product": identity.product_name,
+            "X-Plex-Client-Identifier": identity.client_identifier,
+            "Accept": "application/json",
+        }
+        url = PLEX_PIN_CHECK_URL.format(pin_id=pin_id)
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(url, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Plex PIN poll timed out",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex PIN poll failed",
+            ) from exc
+
+        if response.is_error:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex PIN poll failed",
+            )
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Plex PIN poll response was invalid",
+            ) from exc
+
+        token = payload.get("authToken")
+        if not isinstance(token, str) or not token:
+            return await self.has_token()
+
+        try:
+            await self.save_token(token)
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Plex token storage is not configured",
+            ) from exc
+        return True

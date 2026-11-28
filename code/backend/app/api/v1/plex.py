@@ -18,6 +18,10 @@ class PlexOAuthStartResponse(BaseModel):
     pin_id: str
 
 
+class PlexOAuthPollResponse(BaseModel):
+    linked: bool
+
+
 @router.get("/status", response_model=PlexStatusResponse)
 async def get_plex_status(
     db: AsyncSession = Depends(get_db),
@@ -37,3 +41,15 @@ async def start_plex_oauth(
     service = PlexService(db)
     pin = await service.create_oauth_pin()
     return {"auth_url": pin.auth_url, "pin_id": pin.pin_id}
+
+
+@router.get("/oauth/poll/{pin_id}", response_model=PlexOAuthPollResponse)
+async def poll_plex_oauth(
+    pin_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key),
+):
+    """Poll a Plex PIN and report whether the account is linked."""
+    service = PlexService(db)
+    linked = await service.poll_oauth_pin(pin_id)
+    return {"linked": linked}
