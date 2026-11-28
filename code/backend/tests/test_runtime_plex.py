@@ -16,6 +16,7 @@ from app.services.plex import (
     PLEX_TOKEN_KEY,
     PRODUCT_NAME_KEY,
     SELECTED_SERVER_KEY,
+    PlexRescanResult,
     PlexService,
 )
 
@@ -1065,3 +1066,375 @@ def test_plex_select_openapi_exposes_only_selected_server(client):
     assert "plex_auth_token" not in select_path
     assert "client_identifier" not in select_path
     assert "plex_client_identifier" not in select_path
+
+
+RESCAN_TOKEN = "rescan-secret-token"
+RESCAN_REFRESH_SUFFIX = "/library/sections/all/refresh"
+
+
+def _install_plex_rescan_stub(
+    monkeypatch,
+    resources_payload=None,
+    resources_exc=None,
+    refresh_response=None,
+    refresh_exc=None,
+):
+    calls = []
+
+    class StubAsyncClient:
+        def __init__(self, *args, **kwargs):
+            self.timeout = kwargs.get("timeout")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, headers=None, params=None):
+            calls.append({"method": "GET", "url": url, "headers": headers})
+            if resources_exc is not None:
+                raise resources_exc
+            return StubPlexPinResponse(payload=resources_payload)
+
+        async def post(self, url, headers=None, json=None, data=None):
+            calls.append({"method": "POST", "url": url, "headers": headers})
+            if refresh_exc is not None:
+                raise refresh_exc
+            return refresh_response
+
+    monkeypatch.setattr(httpx, "AsyncClient", StubAsyncClient)
+    return calls
+
+
+async def _seed_linked_selected(db, token=RESCAN_TOKEN):
+    await PlexService(db).save_token(token)
+    db.add(Setting(key=SELECTED_SERVER_KEY, value=SELECTED_SERVER_ID))
+    await db.commit()
+
+
+def _refresh_calls(calls):
+    return [call for call in calls if call["method"] == "POST"]
+
+
+def test_rescan_success_triggers_refresh_with_headers(run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _seed_linked_selected(db))
+    identity = run_db(_get_identity)
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert isinstance(result, PlexRescanResult)
+    assert result.triggered is True
+    assert result.skipped is False
+    posts = _refresh_calls(calls)
+    assert len(posts) == 1
+    assert posts[0]["url"].endswith(RESCAN_REFRESH_SUFFIX)
+    assert posts[0]["url"] == f"http://10.0.0.5:32400{RESCAN_REFRESH_SUFFIX}"
+    headers = posts[0]["headers"]
+    assert headers["X-Plex-Token"] == RESCAN_TOKEN
+    assert headers["X-Plex-Product"] == identity.product_name
+    assert headers["X-Plex-Client-Identifier"] == identity.client_identifier
+    assert headers["Accept"] == "application/json"
+
+
+def test_rescan_skips_without_token(run_db, monkeypatch):
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert result.triggered is False
+    assert result.skipped is True
+    assert result.reason
+    assert calls == []
+
+
+def test_rescan_skips_without_selected_server(run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+
+    async def seed(db):
+        await PlexService(db).save_token(RESCAN_TOKEN)
+
+    run_db(seed)
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert result.triggered is False
+    assert result.skipped is True
+    assert result.reason
+    assert _refresh_calls(calls) == []
+    assert calls == []
+
+
+def test_rescan_skips_when_selected_server_missing(run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+
+    async def seed(db):
+        await PlexService(db).save_token(RESCAN_TOKEN)
+        db.add(Setting(key=SELECTED_SERVER_KEY, value="does-not-exist"))
+        await db.commit()
+
+    run_db(seed)
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert result.triggered is False
+    assert result.skipped is True
+    assert result.reason
+    assert _refresh_calls(calls) == []
+    assert [call for call in calls if call["method"] == "GET"]
+
+
+def test_rescan_discovery_error_is_non_raising_failure(run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _seed_linked_selected(db))
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_exc=httpx.ConnectError("boom"),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert result.triggered is False
+    assert result.skipped is False
+    assert result.reason
+    assert _refresh_calls(calls) == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"refresh_response": StubPlexPinResponse(payload={}, status_code=500)},
+        {"refresh_exc": httpx.ReadTimeout("slow")},
+    ],
+)
+def test_rescan_refresh_failure_is_non_raising(run_db, monkeypatch, failure):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _seed_linked_selected(db))
+    calls = _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=failure.get("refresh_response"),
+        refresh_exc=failure.get("refresh_exc"),
+    )
+
+    result = run_db(lambda db: PlexService(db).trigger_rescan())
+
+    assert result.triggered is False
+    assert result.skipped is False
+    assert result.reason
+    assert len(_refresh_calls(calls)) == 2
+
+
+def test_plex_rescan_requires_api_key(client):
+    response = client.post("/v1/plex/rescan")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_plex_rescan_success_returns_200(client, auth_headers, run_db, monkeypatch):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _seed_linked_selected(db))
+    _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=200),
+    )
+
+    response = client.post("/v1/plex/rescan", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"triggered": True, "skipped": False, "reason": None}
+    assert set(body.keys()) == {"triggered", "skipped", "reason"}
+    assert RESCAN_TOKEN not in response.text
+    assert "plex_auth_token" not in response.text
+
+
+def test_plex_rescan_skip_without_token_returns_200(client, auth_headers, monkeypatch):
+    calls = _install_plex_rescan_stub(monkeypatch)
+
+    response = client.post("/v1/plex/rescan", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["triggered"] is False
+    assert body["skipped"] is True
+    assert body["reason"]
+    assert set(body.keys()) == {"triggered", "skipped", "reason"}
+    assert _refresh_calls(calls) == []
+
+
+def test_plex_rescan_upstream_failure_returns_200(
+    client, auth_headers, run_db, monkeypatch
+):
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "PLEX_TOKEN_ENCRYPTION_KEY", key)
+    run_db(lambda db: _seed_linked_selected(db))
+    _install_plex_rescan_stub(
+        monkeypatch,
+        resources_payload=_server_payload(),
+        refresh_response=StubPlexPinResponse(payload={}, status_code=500),
+    )
+
+    response = client.post("/v1/plex/rescan", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["triggered"] is False
+    assert body["skipped"] is False
+    assert body["reason"]
+    assert RESCAN_TOKEN not in response.text
+
+
+def test_plex_rescan_openapi_exposes_expected_fields(client):
+    response = client.get("/v1/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    rescan_schema = schema["paths"]["/v1/plex/rescan"]["post"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    ref = rescan_schema["$ref"].split("/")[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+    assert set(properties.keys()) == {"triggered", "skipped", "reason"}
+
+
+def _stub_rescan(monkeypatch, mode):
+    async def _skip(self):
+        return PlexRescanResult(triggered=False, skipped=True, reason="stub-skip")
+
+    async def _error(self):
+        raise RuntimeError("plex unavailable")
+
+    if mode == "error":
+        monkeypatch.setattr(PlexService, "trigger_rescan", _error)
+    else:
+        monkeypatch.setattr(PlexService, "trigger_rescan", _skip)
+
+
+def test_match_mutations_keep_status_when_plex_errors(
+    client, auth_headers, source_factory, monkeypatch
+):
+    _stub_rescan(monkeypatch, "error")
+    source = source_factory(name="Plex Error Source")
+
+    created = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source["id"],
+            "media_type": "movie",
+            "local_title": "Err",
+            "local_year": 2020,
+            "local_folder_path": "Err (2020)",
+            "tmdb_id": 101,
+        },
+    )
+    assert created.status_code == 201
+    match_id = created.json()["id"]
+
+    duplicate = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source["id"],
+            "media_type": "movie",
+            "local_title": "Err",
+            "local_year": 2020,
+            "local_folder_path": "Err (2020)",
+            "tmdb_id": 999,
+        },
+    )
+    assert duplicate.status_code == 409
+
+    deleted = client.delete(f"/v1/matches/{match_id}", headers=auth_headers)
+    assert deleted.status_code == 204
+
+    created_again = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source["id"],
+            "media_type": "movie",
+            "local_title": "Err2",
+            "local_year": 2020,
+            "local_folder_path": "Err2 (2020)",
+            "tmdb_id": 102,
+        },
+    )
+    assert created_again.status_code == 201
+
+    params = {
+        "source_id": source["id"],
+        "media_type": "movie",
+        "local_folder_path": "Err2 (2020)",
+    }
+    unmatched = client.post("/v1/matches/unmatch", headers=auth_headers, params=params)
+    assert unmatched.status_code == 204
+    second = client.post("/v1/matches/unmatch", headers=auth_headers, params=params)
+    assert second.status_code == 404
+
+    invalid = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source["id"],
+            "media_type": "book",
+            "local_title": "X",
+            "local_folder_path": "X",
+            "tmdb_id": 1,
+        },
+    )
+    assert invalid.status_code == 422
+
+
+def test_match_mutations_keep_status_when_plex_unlinked(
+    client, auth_headers, source_factory, monkeypatch
+):
+    _stub_rescan(monkeypatch, "skip")
+    source = source_factory(name="Plex Unlinked Source")
+
+    created = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source["id"],
+            "media_type": "movie",
+            "local_title": "Unlinked",
+            "local_year": 2020,
+            "local_folder_path": "Unlinked (2020)",
+            "tmdb_id": 201,
+        },
+    )
+    assert created.status_code == 201
+
+    deleted = client.delete(f"/v1/matches/{created.json()['id']}", headers=auth_headers)
+    assert deleted.status_code == 204

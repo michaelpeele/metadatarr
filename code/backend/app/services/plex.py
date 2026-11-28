@@ -60,6 +60,13 @@ class PlexServer:
     connections: list[PlexConnection]
 
 
+@dataclass(frozen=True)
+class PlexRescanResult:
+    triggered: bool
+    skipped: bool
+    reason: Optional[str] = None
+
+
 def _connection_sort_tier(connection: PlexConnection) -> int:
     if connection.relay:
         return 2
@@ -423,6 +430,95 @@ class PlexService:
 
         await self.db.commit()
         return server_id
+
+    async def trigger_rescan(self) -> PlexRescanResult:
+        """Best-effort trigger a library rescan on the selected server.
+
+        Never raises: Plex being unlinked, unselected, unreachable, slow, or
+        erroring yields a non-raising result so match mutations are unaffected.
+        """
+        try:
+            token = await self.get_token()
+        except RuntimeError:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=True,
+                reason="Plex token storage is not configured",
+            )
+
+        if not token:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=True,
+                reason="Plex account is not linked",
+            )
+
+        selected_server = await self.get_selected_server()
+        if not selected_server:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=True,
+                reason="No Plex server selected",
+            )
+
+        try:
+            servers = await self.discover_servers()
+        except HTTPException:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=False,
+                reason="Plex server discovery failed",
+            )
+        except Exception:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=False,
+                reason="Plex rescan failed",
+            )
+
+        selected = next(
+            (server for server in servers if server.server_id == selected_server),
+            None,
+        )
+        if selected is None or not selected.connections:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=True,
+                reason="Selected Plex server not found",
+            )
+
+        try:
+            identity = await self.get_client_identity()
+        except Exception:
+            return PlexRescanResult(
+                triggered=False,
+                skipped=False,
+                reason="Plex rescan failed",
+            )
+
+        headers = {
+            "X-Plex-Token": token,
+            "X-Plex-Product": identity.product_name,
+            "X-Plex-Client-Identifier": identity.client_identifier,
+            "Accept": "application/json",
+        }
+
+        for connection in selected.connections:
+            url = f"{connection.uri.rstrip('/')}/library/sections/all/refresh"
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    response = await client.post(url, headers=headers)
+                if response.is_error:
+                    continue
+                return PlexRescanResult(triggered=True, skipped=False)
+            except Exception:
+                continue
+
+        return PlexRescanResult(
+            triggered=False,
+            skipped=False,
+            reason="Plex rescan request failed",
+        )
 
     @staticmethod
     def _is_media_server(resource: dict) -> bool:

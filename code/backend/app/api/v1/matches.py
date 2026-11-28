@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -7,13 +7,27 @@ from typing import List, Optional
 from datetime import datetime
 import httpx
 
-from app.core.database import get_db
+from app.core.database import get_db, async_session_maker
 from app.core.security import get_current_api_key
 from app.models import ManualMatch, RegisteredSource
 from app.services.metadata import CacheService, TMDBProvider
+from app.services.plex import PlexService
 from app.core.config import settings
 
 router = APIRouter()
+
+
+async def _run_plex_rescan() -> None:
+    """Open a fresh session and trigger a Plex rescan, swallowing all errors."""
+    try:
+        async with async_session_maker() as session:
+            await PlexService(session).trigger_rescan()
+    except Exception:
+        pass
+
+
+def _schedule_plex_rescan(background_tasks: BackgroundTasks) -> None:
+    background_tasks.add_task(_run_plex_rescan)
 
 class MatchCandidate(BaseModel):
     tmdb_id: int
@@ -124,6 +138,7 @@ async def list_matches(
 @router.post("", response_model=MatchResponse, status_code=status.HTTP_201_CREATED)
 async def create_match(
     match: MatchCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
@@ -162,6 +177,7 @@ async def create_match(
     db.add(new_match)
     await db.commit()
     await db.refresh(new_match)
+    _schedule_plex_rescan(background_tasks)
     
     return MatchResponse(
         **new_match.__dict__,
@@ -171,6 +187,7 @@ async def create_match(
 @router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_match(
     match_id: int,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
@@ -184,10 +201,12 @@ async def delete_match(
     
     await db.delete(match)
     await db.commit()
+    _schedule_plex_rescan(background_tasks)
     return None
 
 @router.post("/unmatch", status_code=status.HTTP_204_NO_CONTENT)
 async def unmatch_by_folder(
+    background_tasks: BackgroundTasks,
     source_id: int = Query(...),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     local_folder_path: str = Query(...),
@@ -206,4 +225,5 @@ async def unmatch_by_folder(
     
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Match not found")
+    _schedule_plex_rescan(background_tasks)
     return None

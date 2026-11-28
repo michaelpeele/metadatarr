@@ -49,6 +49,12 @@ class PlexSelectServerResponse(BaseModel):
     selected_server: str
 
 
+class PlexRescanResponse(BaseModel):
+    triggered: bool
+    skipped: bool
+    reason: Optional[str] = None
+
+
 @router.get("/status", response_model=PlexStatusResponse)
 async def get_plex_status(
     db: AsyncSession = Depends(get_db),
@@ -122,3 +128,18 @@ async def select_plex_server(
     service = PlexService(db)
     server_id = await service.set_selected_server(payload.server_id)
     return {"selected_server": server_id}
+
+
+@router.post("/rescan", response_model=PlexRescanResponse)
+async def trigger_plex_rescan(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key),
+):
+    """Best-effort trigger a Plex library rescan; always returns a status model."""
+    service = PlexService(db)
+    result = await service.trigger_rescan()
+    return {
+        "triggered": result.triggered,
+        "skipped": result.skipped,
+        "reason": result.reason,
+    }
