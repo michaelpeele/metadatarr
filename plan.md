@@ -124,7 +124,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 8: build Settings → Plex page with `Link Plex account`, waiting state, and clear encrypted-token note, matching the verified Curatarr flow.
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 9: add a server picker after OAuth using discovered servers and persist the selected server.
 - [x] [sprint:roadmap-reconciliation] Plex OAuth 10: trigger Plex library rescan after MetaDatarr symlink/metadata changes.
-- [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for FastAPI project scaffold with SQLAlchemy + SQLite.
+- [x] (plan) [sprint:roadmap-reconciliation] Add explicit plan coverage for FastAPI project scaffold with SQLAlchemy + SQLite — see [PLAN-fastapi-scaffold-sqlalchemy-sqlite.md](.project_documents/PLAN-fastapi-scaffold-sqlalchemy-sqlite.md).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for cache layer (lazy caching, TTL-based expiry).
 - [ ] [sprint:roadmap-reconciliation] Add explicit plan coverage for search endpoint (`GET /v1/search`).
