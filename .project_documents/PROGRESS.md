@@ -497,3 +497,28 @@ Current work follows root [plan.md](../plan.md):
 - [x] Environment note: host `127.0.0.1:5253` is published by the `ts-metadatarr` sidecar to container port 80, which has no listener (tailscale serve only binds 443), so host `127.0.0.1:5253` resets. The real UI/API path is the tailscale hostname (443 → `127.0.0.1:5253` nginx); verification used that path plus in-container nginx. No source defect; no raw `docker compose` used.
 
 **Result:** Implementation, docs, tests, and production verification pass. `plan.md` Plex OAuth 9 ticked.
+
+---
+
+## Session — TVDB provider adapter (2026-11-29)
+
+**Goal:** Deliver the TVDB provider adapter for MetaDatarr: shared `BaseProvider` seam, TMDB adapter extraction without behavior changes, TVDB v4 auth/normalization, provider dispatch with cache isolation, masked settings, offline tests, and status reconciliation.
+
+**Implementation:**
+- [x] Added `code/backend/app/services/providers/` with `BaseProvider` (async `search`/`get_details`/`get_images`/`close`, `provider` identity), moved `TMDBProvider` there unchanged, and added `TVDBProvider` (`provider="tvdb"`, `httpx.AsyncClient(timeout=30.0)`).
+- [x] TVDB auth: `POST /v4/login` with `apikey` plus optional `pin`, `Authorization: Bearer <token>` on every request, one re-login and one retry on a 401, and a propagated `httpx.HTTPStatusError` on a second 401. No key/pin/token is logged or echoed.
+- [x] TVDB normalization: `GET /v4/search`, `/v4/movies|series/{id}`, and `/v4/{movies|series}/{id}/images` mapped to TMDB-shaped candidates/details with absolute TVDB image URLs retained as `file_path`.
+- [x] `services/metadata.py` keeps `CacheService` and re-exports `TMDBProvider`/`TMDB_BASE_URL`/`TMDB_IMAGE_BASE_URL`; existing imports (including `api/v1/images.py`) still work.
+- [x] Added `TVDB_API_KEY`/`TVDB_PIN` config, `get_tvdb_provider` in both routers (env first, then `tvdb_api_key` Setting row, 503 when unset), and one `get_provider(provider, tmdb, tvdb)` resolver per router. TMDB is the default and existing `stub_tmdb` overrides still work.
+- [x] `provider` query param (`^(tmdb|tvdb)$`) on metadata search/detail/images and matches search; cache reads/writes pass the resolved identity, so TVDB and TMDB rows never collide. `MetadataResponse` and both `MatchCandidate` models carry `provider`.
+- [x] Settings: masked `tvdb_api_key` read/write stored under `Setting(key="tvdb_api_key")`; blank/absent stays `None` on the read path.
+- [x] Added `StubTVDBProvider` + `stub_tvdb` fixture and `tests/test_tvdb_provider.py` covering login/Bearer, normalization, one-retry auth, second-401 propagation, API dispatch via stubs, cache isolation, and settings masking — all offline with `httpx.MockTransport` and the temp SQLite fixtures.
+- [x] Status docs: plan doc acceptance criteria ticked with TVDB recorded as the first delivered extension adapter; `ROADMAP.md` Phase 2 TVDB item and `plan.md:139` ticked (plan line otherwise byte-identical).
+
+**Verification evidence:**
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_tvdb_provider.py code/backend/tests/test_runtime_metadata.py code/backend/tests/test_runtime_matches.py code/backend/tests/test_runtime_settings.py -q --disable-warnings` → 37 passed.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm test` → exit 0: node scripts green (route coverage 19 helpers, 18 live calls), backend pytest 145 passed, runtime pytest 111 passed, frontend vitest 25 passed (5 files).
+- [x] Re-read the new tests: no `api4.thetvdb.com` calls (all provider tests use `MockTransport`, all API tests use dependency stubs); temp DB autouse fixture and `run_db` cover every DB assertion; no real secrets read.
+- [x] `df -h /var/tmp/looparr-build/metadatarr` checked before testing (178G available); all caches/artifacts redirected there. No Docker build or Docker daemon used.
+
+**Result:** TVDB adapter delivered and verified; no OMDb/AniList/merge/encryption/UI work included. `plan.md` TVDB task ticked.

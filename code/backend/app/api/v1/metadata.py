@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,8 +9,9 @@ import httpx
 
 from app.core.database import get_db
 from app.core.security import get_current_api_key
-from app.models import ManualMatch, RegisteredSource, CachedMetadata
-from app.services.metadata import TMDBProvider, CacheService
+from app.models import ManualMatch, RegisteredSource, CachedMetadata, Setting
+from app.services.metadata import CacheService
+from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider
 from app.core.config import settings
 
 router = APIRouter()
@@ -28,6 +29,7 @@ class MatchCandidate(BaseModel):
     vote_count: int
     media_type: str
     genre_ids: List[int] = []
+    provider: str = "tmdb"
 
 class MediaSearchResult(BaseModel):
     candidates: List[MatchCandidate]
@@ -64,6 +66,7 @@ class MetadataResponse(BaseModel):
     matched_by_manual: bool = False
     matched_tmdb_id: Optional[int] = None
     source_name: Optional[str] = None
+    provider: str = "tmdb"
 
 class MatchRequest(BaseModel):
     tmdb_id: int
@@ -76,8 +79,62 @@ async def get_tmdb_provider() -> TMDBProvider:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
     return TMDBProvider(tmdb_api_key)
 
+async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
+    """Get TVDB provider, preferring env config and falling back to the stored key."""
+    api_key = settings.TVDB_API_KEY
+    if not api_key:
+        result = await db.execute(
+            select(Setting).where(Setting.key == "tvdb_api_key")
+        )
+        setting = result.scalar_one_or_none()
+        if setting:
+            api_key = setting.value or None
+    if not api_key:
+        raise HTTPException(status_code=503, detail="TVDB API key not configured")
+    return TVDBProvider(api_key, settings.TVDB_PIN)
+
 async def get_cache_service(db: AsyncSession = Depends(get_db)) -> CacheService:
     return CacheService(db)
+
+async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
+    """Resolve the stubbed or real TMDB provider without failing the other provider."""
+    override = request.app.dependency_overrides.get(get_tmdb_provider)
+    if override is not None:
+        return await override()
+    try:
+        return await get_tmdb_provider()
+    except HTTPException as exc:
+        if exc.status_code == 503 and exc.detail == "TMDB API key not configured":
+            return None
+        raise
+
+async def _optional_tvdb(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[TVDBProvider]:
+    """Resolve the stubbed or real TVDB provider without failing TMDB requests."""
+    override = request.app.dependency_overrides.get(get_tvdb_provider)
+    if override is not None:
+        return await override()
+    try:
+        return await get_tvdb_provider(db)
+    except HTTPException as exc:
+        if exc.status_code == 503 and exc.detail == "TVDB API key not configured":
+            return None
+        raise
+
+async def get_provider(
+    provider: str,
+    tmdb: Optional[TMDBProvider],
+    tvdb: Optional[TVDBProvider],
+) -> BaseProvider:
+    """Resolve the requested provider; TMDB stays the default."""
+    if provider == "tvdb":
+        if tvdb is None:
+            raise HTTPException(status_code=503, detail="TVDB API key not configured")
+        return tvdb
+    if tmdb is None:
+        raise HTTPException(status_code=503, detail="TMDB API key not configured")
+    return tmdb
 
 @router.get("/search", response_model=MediaSearchResult)
 async def search_media(
@@ -85,11 +142,15 @@ async def search_media(
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
     page: int = Query(1, ge=1),
-    tmdb: TMDBProvider = Depends(get_tmdb_provider)
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb)$"),
+    tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
+    tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
 ):
-    """Search TMDB for movies or TV shows."""
+    """Search the selected provider for movies or TV shows."""
+    provider_service = await get_provider(provider, tmdb, tvdb)
+    label = provider.upper()
     try:
-        results = await tmdb.search(q, media_type, year)
+        results = await provider_service.search(q, media_type, year)
         candidates = [
             MatchCandidate(
                 tmdb_id=r["id"],
@@ -103,7 +164,8 @@ async def search_media(
                 vote_average=r.get("vote_average", 0),
                 vote_count=r.get("vote_count", 0),
                 media_type=media_type,
-                genre_ids=r.get("genre_ids", [])
+                genre_ids=r.get("genre_ids", []),
+                provider=provider,
             )
             for r in results
         ]
@@ -113,19 +175,26 @@ async def search_media(
             page=page
         )
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail="TMDB search failed")
+        raise HTTPException(status_code=e.response.status_code, detail=f"{label} search failed")
 
 @router.get("/{tmdb_id}", response_model=MetadataResponse)
 async def get_media_metadata(
     tmdb_id: int,
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     source_id: Optional[int] = Query(None),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb)$"),
     db: AsyncSession = Depends(get_db),
     cache: CacheService = Depends(get_cache_service),
-    tmdb: TMDBProvider = Depends(get_tmdb_provider),
+    tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
+    tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     current_key: str = Depends(get_current_api_key)
 ):
     """Get detailed metadata for a movie/TV show, respecting manual matches."""
+    provider_service = await get_provider(provider, tmdb, tvdb)
+    identity = provider
+    label = identity.upper()
+    manual_match = None
+
     # Check for manual match override
     if source_id:
         match_result = await db.execute(
@@ -143,40 +212,47 @@ async def get_media_metadata(
             tmdb_id = manual_match.tmdb_id
     
     # Check cache first
-    cached = await cache.get_cached_metadata(media_type, tmdb_id)
+    cached = await cache.get_cached_metadata(media_type, tmdb_id, identity)
     if cached:
         return MetadataResponse(**cached, matched_by_manual=bool(source_id and manual_match))
     
-    # Fetch from TMDB
+    # Fetch from the selected provider
     try:
-        details = await tmdb.get_details(tmdb_id, media_type)
-        images = await tmdb.get_images(tmdb_id, media_type)
+        details = dict(await provider_service.get_details(tmdb_id, media_type))
+        images = await provider_service.get_images(tmdb_id, media_type)
         details["images"] = images
+        details["provider"] = identity
         
-        # Cache the result
-        await cache.set_cached_metadata(media_type, tmdb_id, "tmdb", details)
+        # Cache the result under the provider identity
+        await cache.set_cached_metadata(media_type, tmdb_id, identity, details)
         
         return MetadataResponse(**details, matched_by_manual=bool(source_id and manual_match))
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
             raise HTTPException(status_code=404, detail="Media not found")
-        raise HTTPException(status_code=e.response.status_code, detail="TMDB request failed")
+        raise HTTPException(status_code=e.response.status_code, detail=f"{label} request failed")
 
 @router.get("/{tmdb_id}/images")
 async def get_media_images(
     tmdb_id: int,
     media_type: str = Query(..., pattern="^(movie|tv)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb)$"),
     cache: CacheService = Depends(get_cache_service),
-    tmdb: TMDBProvider = Depends(get_tmdb_provider),
+    tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
+    tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     current_key: str = Depends(get_current_api_key)
 ):
-    """Get all images for a movie/TV show."""
-    cached = await cache.get_cached_metadata(media_type, tmdb_id)
+    """Get all images for a movie/TV show from the selected provider."""
+    provider_service = await get_provider(provider, tmdb, tvdb)
+    identity = provider
+    label = identity.upper()
+
+    cached = await cache.get_cached_metadata(media_type, tmdb_id, identity)
     if cached and "images" in cached:
         return cached["images"]
     
     try:
-        images = await tmdb.get_images(tmdb_id, media_type)
+        images = await provider_service.get_images(tmdb_id, media_type)
         return images
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail="TMDB images request failed")
+        raise HTTPException(status_code=e.response.status_code, detail=f"{label} images request failed")

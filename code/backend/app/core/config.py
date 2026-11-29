@@ -16,6 +16,10 @@ class Settings(BaseSettings):
 
     # Plex
     PLEX_TOKEN_ENCRYPTION_KEY: Optional[str] = None
+
+    # TVDB
+    TVDB_API_KEY: Optional[str] = None
+    TVDB_PIN: Optional[str] = None
     
     model_config = SettingsConfigDict(
         env_file=".env",

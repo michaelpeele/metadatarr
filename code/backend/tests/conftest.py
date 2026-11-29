@@ -34,6 +34,35 @@ from app.core.database import Base
 from app.main import app
 
 
+class StubTVDBProvider:
+    """In-memory TVDB service used at the get_tvdb_provider dependency boundary."""
+
+    provider = "tvdb"
+
+    def __init__(self):
+        self.search_results = []
+        self.details = {}
+        self.images = {"posters": [], "backdrops": [], "logos": []}
+        self.search_calls = []
+        self.detail_calls = []
+        self.image_calls = []
+
+    async def search(self, query, media_type, year=None):
+        self.search_calls.append((query, media_type, year))
+        return [dict(item) for item in self.search_results]
+
+    async def get_details(self, tmdb_id, media_type):
+        self.detail_calls.append((tmdb_id, media_type))
+        return dict(self.details)
+
+    async def get_images(self, tmdb_id, media_type):
+        self.image_calls.append((tmdb_id, media_type))
+        return dict(self.images)
+
+    async def close(self):
+        return None
+
+
 class StubTMDBProvider:
     """In-memory TMDB service used at the get_tmdb_provider dependency boundary."""
 
@@ -125,6 +154,22 @@ def stub_tmdb():
 
     app.dependency_overrides[metadata_api.get_tmdb_provider] = metadata_override
     app.dependency_overrides[matches_api.get_tmdb_provider] = matches_override
+    yield stub
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def stub_tvdb():
+    stub = StubTVDBProvider()
+
+    async def metadata_override():
+        return stub
+
+    async def matches_override():
+        return stub
+
+    app.dependency_overrides[metadata_api.get_tvdb_provider] = metadata_override
+    app.dependency_overrides[matches_api.get_tvdb_provider] = matches_override
     yield stub
     app.dependency_overrides.clear()
 

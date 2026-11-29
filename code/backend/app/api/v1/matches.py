@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, Request
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,8 +9,9 @@ import httpx
 
 from app.core.database import get_db, async_session_maker
 from app.core.security import get_current_api_key
-from app.models import ManualMatch, RegisteredSource
-from app.services.metadata import CacheService, TMDBProvider
+from app.models import ManualMatch, RegisteredSource, Setting
+from app.services.metadata import CacheService
+from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider
 from app.services.plex import PlexService
 from app.core.config import settings
 
@@ -42,6 +43,7 @@ class MatchCandidate(BaseModel):
     vote_count: int
     media_type: str
     genre_ids: List[int] = []
+    provider: str = "tmdb"
 
 class SearchMatchesResponse(BaseModel):
     candidates: List[MatchCandidate]
@@ -76,17 +78,75 @@ async def get_tmdb_provider() -> TMDBProvider:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
     return TMDBProvider(tmdb_api_key)
 
+async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
+    """Get TVDB provider, preferring env config and falling back to the stored key."""
+    api_key = settings.TVDB_API_KEY
+    if not api_key:
+        result = await db.execute(
+            select(Setting).where(Setting.key == "tvdb_api_key")
+        )
+        setting = result.scalar_one_or_none()
+        if setting:
+            api_key = setting.value or None
+    if not api_key:
+        raise HTTPException(status_code=503, detail="TVDB API key not configured")
+    return TVDBProvider(api_key, settings.TVDB_PIN)
+
+async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
+    """Resolve the stubbed or real TMDB provider without failing the other provider."""
+    override = request.app.dependency_overrides.get(get_tmdb_provider)
+    if override is not None:
+        return await override()
+    try:
+        return await get_tmdb_provider()
+    except HTTPException as exc:
+        if exc.status_code == 503 and exc.detail == "TMDB API key not configured":
+            return None
+        raise
+
+async def _optional_tvdb(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[TVDBProvider]:
+    """Resolve the stubbed or real TVDB provider without failing TMDB requests."""
+    override = request.app.dependency_overrides.get(get_tvdb_provider)
+    if override is not None:
+        return await override()
+    try:
+        return await get_tvdb_provider(db)
+    except HTTPException as exc:
+        if exc.status_code == 503 and exc.detail == "TVDB API key not configured":
+            return None
+        raise
+
+async def get_provider(
+    provider: str,
+    tmdb: Optional[TMDBProvider],
+    tvdb: Optional[TVDBProvider],
+) -> BaseProvider:
+    """Resolve the requested provider; TMDB stays the default."""
+    if provider == "tvdb":
+        if tvdb is None:
+            raise HTTPException(status_code=503, detail="TVDB API key not configured")
+        return tvdb
+    if tmdb is None:
+        raise HTTPException(status_code=503, detail="TMDB API key not configured")
+    return tmdb
+
 @router.get("/search", response_model=SearchMatchesResponse)
 async def search_match_candidates(
     q: str = Query(..., min_length=1),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
-    tmdb: TMDBProvider = Depends(get_tmdb_provider),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb)$"),
+    tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
+    tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     current_key: str = Depends(get_current_api_key)
 ):
-    """Search for match candidates (used by match modal)."""
+    """Search the selected provider for match candidates (used by match modal)."""
+    provider_service = await get_provider(provider, tmdb, tvdb)
+    label = provider.upper()
     try:
-        results = await tmdb.search(q, media_type, year)
+        results = await provider_service.search(q, media_type, year)
         candidates = [
             MatchCandidate(
                 tmdb_id=r["id"],
@@ -100,13 +160,14 @@ async def search_match_candidates(
                 vote_average=r.get("vote_average", 0),
                 vote_count=r.get("vote_count", 0),
                 media_type=media_type,
-                genre_ids=r.get("genre_ids", [])
+                genre_ids=r.get("genre_ids", []),
+                provider=provider,
             )
             for r in results
         ]
         return SearchMatchesResponse(candidates=candidates, total_results=len(candidates))
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail="TMDB search failed")
+        raise HTTPException(status_code=e.response.status_code, detail=f"{label} search failed")
 
 @router.get("", response_model=List[MatchResponse])
 async def list_matches(

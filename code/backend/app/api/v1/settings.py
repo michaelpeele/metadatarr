@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
 from typing import Optional
 
+from app.core.config import settings as app_settings
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.models import Setting
@@ -13,11 +14,13 @@ router = APIRouter()
 
 class SettingsResponse(BaseModel):
     tmdb_api_key: Optional[str] = None
+    tvdb_api_key: Optional[str] = None
     cache_ttl_days: int = 30
     image_cache_enabled: bool = True
 
 class SettingsUpdate(BaseModel):
     tmdb_api_key: Optional[str] = Field(None, min_length=1)
+    tvdb_api_key: Optional[str] = Field(None, min_length=1)
     cache_ttl_days: Optional[int] = Field(None, ge=1, le=365)
     image_cache_enabled: Optional[bool] = None
 
@@ -40,14 +43,24 @@ async def get_settings(
         select(Setting).where(Setting.key == "tmdb_api_key")
     )
     tmdb_key_setting = tmdb_key_result.scalar_one_or_none()
-    
+
+    tvdb_key_result = await db.execute(
+        select(Setting).where(Setting.key == "tvdb_api_key")
+    )
+    tvdb_key_setting = tvdb_key_result.scalar_one_or_none()
+
     image_cache_result = await db.execute(
         select(Setting).where(Setting.key == "image_cache_enabled")
     )
     image_cache_setting = image_cache_result.scalar_one_or_none()
     
+    tvdb_key_value = (
+        tvdb_key_setting.value if tvdb_key_setting else (app_settings.TVDB_API_KEY or None)
+    )
+
     return SettingsResponse(
         tmdb_api_key=mask_api_key(tmdb_key_setting.value) if tmdb_key_setting else None,
+        tvdb_api_key=mask_api_key(tvdb_key_value),
         cache_ttl_days=ttl,
         image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True
     )
@@ -71,6 +84,16 @@ async def update_settings(
             setting = Setting(key="tmdb_api_key", value=settings_update.tmdb_api_key)
             db.add(setting)
     
+    if settings_update.tvdb_api_key is not None:
+        result = await db.execute(select(Setting).where(Setting.key == "tvdb_api_key"))
+        setting = result.scalar_one_or_none()
+        if setting:
+            setting.value = settings_update.tvdb_api_key
+            setting.updated_at = __import__('datetime').datetime.utcnow()
+        else:
+            setting = Setting(key="tvdb_api_key", value=settings_update.tvdb_api_key)
+            db.add(setting)
+
     if settings_update.cache_ttl_days is not None:
         await cache.set_ttl_days(settings_update.cache_ttl_days)
     
