@@ -4,6 +4,31 @@
 
 ---
 
+## Session 14 — Provider API key encryption at rest (2026-11-29)
+
+**Goal:** Encrypt `tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, and `anilist_api_key` in the `Setting` table, keep `GET /settings` masked, and decrypt transparently in provider factories. Backend-only source change; no Docker build run locally.
+
+**Implementation:**
+- [x] Added `PROVIDER_KEY_ENCRYPTION_KEY` to `Settings` alongside the unchanged `PLEX_TOKEN_ENCRYPTION_KEY`.
+- [x] Added `app/core/crypto.py` with a shared Fernet cipher factory plus provider encrypt/decrypt helpers. Plex now delegates to the shared cipher with its original error messages and HTTP 500 mapping intact.
+- [x] PATCH encrypts all submitted provider keys before touching the session (missing/invalid key fails before any write). GET decrypts stored rows before masking; short values and `None` keep existing mask behavior. Stored keys from env remain env-only.
+- [x] `metadata.py`/`matches.py` decrypt stored keys in the TVDB/OMDb/AniList fallback branches; env keys still win and `INITIAL_API_KEY` is untouched.
+- [x] Reads tolerate legacy plaintext rows; the next PATCH of that key re-encrypts it. Fernet-shaped values that fail decryption raise `PROVIDER_KEY_ENCRYPTION_KEY is invalid` (rotation remains out of scope).
+- [x] `tests/conftest.py` sets a generated Fernet key before app import; new `test_provider_key_encryption.py` covers ciphertext at rest, masking, factories in both routers, env precedence, legacy rows, fail-closed writes/reads, and wrong-key rejection. Existing provider round-trip tests now assert ciphertext plus decryption instead of plaintext at rest.
+- [x] `code/README.md` documents the environment variable; `plan.md:143` ticked after verification.
+
+**Verification (all green):**
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache PYTHONPATH=code/backend python3 -m pytest code/backend/tests/test_provider_key_encryption.py code/backend/tests/test_runtime_settings.py -v` → 24 passed.
+- [x] Full backend suite `python3 -m pytest code/backend/tests -v` → 203 passed; root `npm test` → node suites pass, 203 backend + 122 runtime pytest passed, 26 frontend Vitest passed (exit 0). All caches/pyc under `/var/tmp/looparr-build/metadatarr`.
+- [x] Manual round-trip via `TestClient`: PATCH `/v1/settings`, direct `sqlite3` read of the `settings` row showed ciphertext, Fernet decrypt returned the original value, and `GET /settings` returned only the masked value. No key material printed.
+- [x] Production gate: `node node_modules/vite/bin/vite.js build` in `code/frontend` (the `.bin/vite` symlink is unreadable over sshfs) → `dist/index.html`, `favicon.svg`, `assets/index-DfOEoy9M.css`, `assets/index-B3berRwm.js`. `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` (225280 bytes) staged to `/tmp/metadatarr-dist.tar` on the owning box; documented injector inspected and run there (archive HTTP 200, nginx reloaded; no raw compose).
+- [x] `docker inspect metadatarr` → `status=running running=true health=healthy`. Served through nginx `/` hashes match local `dist`: `index.html` `bd3cf1fb…6bba`, `favicon.svg` `7d2d36a9…da8e8`, `index-DfOEoy9M.css` `b6d44b86…98f`, `index-B3berRwm.js` `6ffd838c…2526`; served HTML references those assets and `/favicon.svg`. `GET /api/v1/auth/keys/status` through nginx → 401 (route reachable, no key supplied).
+- [x] Image build queued on the owning box (non-blocking): `b-mx20sdbm-qh5zz` (`docker compose build`, project `MetaDatarr`); not waited on. Production must set `PROVIDER_KEY_ENCRYPTION_KEY` before saving provider keys; the current container predates this source change.
+
+**Next:** Re-run provider key encryption checks after the queued image is promoted to production.
+
+---
+
 ## Session 13 — AniList provider adapter (anime) (2026-11-29)
 
 **Goal:** Deliver the AniList provider adapter for MetaDatarr behind the existing `BaseProvider` contract, returning TMDB-shaped search/detail/image records, wired into config, settings, API dispatch, and cache identity. TMDB stays the default and behaviorally unchanged; TVDB and OMDb stay as delivered. No `docker build`/`docker compose build` required (backend-only).

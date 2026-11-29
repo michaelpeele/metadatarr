@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api.v1.settings import mask_api_key
+from app.core.crypto import decrypt_provider_key
 from app.models import CachedMetadata, Setting
 from app.services.providers import AniListProvider, BaseProvider, TMDBProvider
 
@@ -531,7 +532,9 @@ def test_settings_round_trip_masks_anilist_key(client, auth_headers, run_db):
         setting = result.scalar_one_or_none()
         return setting.value if setting else None
 
-    assert run_db(stored_value) == "anilist_abcdefghijklmnop"
+    stored = run_db(stored_value)
+    assert stored != "anilist_abcdefghijklmnop"
+    assert decrypt_provider_key(stored) == "anilist_abcdefghijklmnop"
     assert mask_api_key(None) is None
 
 

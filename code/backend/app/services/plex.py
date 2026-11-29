@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.crypto import plex_token_cipher
 from app.models import Setting
 
 PLEX_PRODUCT_NAME = "MetaDatarr"
@@ -25,13 +26,8 @@ SELECTED_SERVER_KEY = "plex_selected_server"
 
 
 def _token_cipher() -> Fernet:
-    key = settings.PLEX_TOKEN_ENCRYPTION_KEY
-    if not key:
-        raise RuntimeError("PLEX_TOKEN_ENCRYPTION_KEY is not configured")
-    try:
-        return Fernet(key.encode("utf-8"))
-    except Exception as exc:
-        raise RuntimeError("PLEX_TOKEN_ENCRYPTION_KEY is invalid") from exc
+    """Resolve the shared Plex cipher; error messages and 500 mapping stay stable."""
+    return plex_token_cipher()
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 
 from app.core.config import settings as app_settings
+from app.core.crypto import decrypt_provider_key, encrypt_provider_key
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.models import Setting
@@ -16,6 +17,14 @@ from app.services.providers import (
 )
 
 router = APIRouter()
+
+PROVIDER_KEY_FIELDS = (
+    "tmdb_api_key",
+    "tvdb_api_key",
+    "omdb_api_key",
+    "anilist_api_key",
+)
+
 
 class SettingsResponse(BaseModel):
     tmdb_api_key: Optional[str] = None
@@ -85,20 +94,30 @@ async def get_settings(
         else list(PROVIDER_ORDER)
     )
     
+    tmdb_key_value = (
+        decrypt_provider_key(tmdb_key_setting.value) if tmdb_key_setting else None
+    )
+
     tvdb_key_value = (
-        tvdb_key_setting.value if tvdb_key_setting else (app_settings.TVDB_API_KEY or None)
+        decrypt_provider_key(tvdb_key_setting.value)
+        if tvdb_key_setting
+        else (app_settings.TVDB_API_KEY or None)
     )
 
     omdb_key_value = (
-        omdb_key_setting.value if omdb_key_setting else (app_settings.OMDB_API_KEY or None)
+        decrypt_provider_key(omdb_key_setting.value)
+        if omdb_key_setting
+        else (app_settings.OMDB_API_KEY or None)
     )
 
     anilist_key_value = (
-        anilist_key_setting.value if anilist_key_setting else (app_settings.ANILIST_API_KEY or None)
+        decrypt_provider_key(anilist_key_setting.value)
+        if anilist_key_setting
+        else (app_settings.ANILIST_API_KEY or None)
     )
 
     return SettingsResponse(
-        tmdb_api_key=mask_api_key(tmdb_key_setting.value) if tmdb_key_setting else None,
+        tmdb_api_key=mask_api_key(tmdb_key_value),
         tvdb_api_key=mask_api_key(tvdb_key_value),
         omdb_api_key=mask_api_key(omdb_key_value),
         anilist_api_key=mask_api_key(anilist_key_value),
@@ -115,45 +134,61 @@ async def update_settings(
 ):
     """Update settings."""
     cache = CacheService(db)
-    
+
+    # Encrypt every submitted key before mutating the session so a missing or
+    # invalid encryption key can never leave a plaintext row behind.
+    encrypted_provider_keys = {}
+    for key in PROVIDER_KEY_FIELDS:
+        value = getattr(settings_update, key)
+        if value is not None:
+            encrypted_provider_keys[key] = encrypt_provider_key(value)
+
     if settings_update.tmdb_api_key is not None:
         result = await db.execute(select(Setting).where(Setting.key == "tmdb_api_key"))
         setting = result.scalar_one_or_none()
         if setting:
-            setting.value = settings_update.tmdb_api_key
+            setting.value = encrypted_provider_keys["tmdb_api_key"]
             setting.updated_at = __import__('datetime').datetime.utcnow()
         else:
-            setting = Setting(key="tmdb_api_key", value=settings_update.tmdb_api_key)
+            setting = Setting(
+                key="tmdb_api_key", value=encrypted_provider_keys["tmdb_api_key"]
+            )
             db.add(setting)
     
     if settings_update.tvdb_api_key is not None:
         result = await db.execute(select(Setting).where(Setting.key == "tvdb_api_key"))
         setting = result.scalar_one_or_none()
         if setting:
-            setting.value = settings_update.tvdb_api_key
+            setting.value = encrypted_provider_keys["tvdb_api_key"]
             setting.updated_at = __import__('datetime').datetime.utcnow()
         else:
-            setting = Setting(key="tvdb_api_key", value=settings_update.tvdb_api_key)
+            setting = Setting(
+                key="tvdb_api_key", value=encrypted_provider_keys["tvdb_api_key"]
+            )
             db.add(setting)
 
     if settings_update.omdb_api_key is not None:
         result = await db.execute(select(Setting).where(Setting.key == "omdb_api_key"))
         setting = result.scalar_one_or_none()
         if setting:
-            setting.value = settings_update.omdb_api_key
+            setting.value = encrypted_provider_keys["omdb_api_key"]
             setting.updated_at = __import__('datetime').datetime.utcnow()
         else:
-            setting = Setting(key="omdb_api_key", value=settings_update.omdb_api_key)
+            setting = Setting(
+                key="omdb_api_key", value=encrypted_provider_keys["omdb_api_key"]
+            )
             db.add(setting)
 
     if settings_update.anilist_api_key is not None:
         result = await db.execute(select(Setting).where(Setting.key == "anilist_api_key"))
         setting = result.scalar_one_or_none()
         if setting:
-            setting.value = settings_update.anilist_api_key
+            setting.value = encrypted_provider_keys["anilist_api_key"]
             setting.updated_at = __import__('datetime').datetime.utcnow()
         else:
-            setting = Setting(key="anilist_api_key", value=settings_update.anilist_api_key)
+            setting = Setting(
+                key="anilist_api_key", value=encrypted_provider_keys["anilist_api_key"]
+            )
             db.add(setting)
 
     if settings_update.enabled_providers is not None:

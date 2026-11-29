@@ -6,6 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from cryptography.fernet import Fernet
+
 TESTS_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = TESTS_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -23,6 +25,7 @@ TEST_IMAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["INITIAL_API_KEY"] = TEST_API_KEY
 os.environ["IMAGE_CACHE_DIR"] = str(TEST_IMAGE_CACHE_DIR)
+os.environ["PROVIDER_KEY_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 
 import pytest
 from fastapi.testclient import TestClient

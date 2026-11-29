@@ -22,6 +22,7 @@ from app.services.providers import (
 from app.services.search import search_all_providers
 from app.services.plex import PlexService
 from app.core.config import settings
+from app.core.crypto import decrypt_provider_key
 
 router = APIRouter()
 
@@ -95,7 +96,7 @@ async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
         )
         setting = result.scalar_one_or_none()
         if setting:
-            api_key = setting.value or None
+            api_key = decrypt_provider_key(setting.value) if setting.value else None
     if not api_key:
         raise HTTPException(status_code=503, detail="TVDB API key not configured")
     return TVDBProvider(api_key, settings.TVDB_PIN)
@@ -109,7 +110,7 @@ async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
         )
         setting = result.scalar_one_or_none()
         if setting:
-            api_key = setting.value or None
+            api_key = decrypt_provider_key(setting.value) if setting.value else None
     if not api_key:
         raise HTTPException(status_code=503, detail="OMDb API key not configured")
     return OMDBProvider(api_key)
@@ -123,7 +124,7 @@ async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListPro
         )
         setting = result.scalar_one_or_none()
         if setting:
-            api_key = setting.value or None
+            api_key = decrypt_provider_key(setting.value) if setting.value else None
     return AniListProvider(api_key)
 
 async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:

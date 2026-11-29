@@ -240,6 +240,7 @@ Set `CODEBASE_ROOT` in `.env` to mount your local codebase.
 - Only 1 active API key allowed at a time
 - Rotate keys via `POST /v1/auth/keys/rotate`
 - Revoke keys via `DELETE /v1/auth/keys`
+- Provider API keys saved in Settings (`tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, `anilist_api_key`) are encrypted at rest with Fernet. Set `PROVIDER_KEY_ENCRYPTION_KEY` in the backend environment to a Fernet key, for example generated with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Writes fail if the key is missing or invalid; never remove or change it after keys are saved (rotation is not supported). Keys remain masked in `GET /settings` and decrypt transparently when providers are constructed.
 
 ## License
 

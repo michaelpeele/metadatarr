@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api.v1.settings import mask_api_key
+from app.core.crypto import decrypt_provider_key
 from app.models import CachedImage, CachedMetadata, Setting
 from app.services.metadata import CacheService
 from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider
@@ -405,7 +406,9 @@ def test_settings_round_trip_masks_tvdb_key(client, auth_headers, run_db):
         setting = result.scalar_one_or_none()
         return setting.value if setting else None
 
-    assert run_db(stored_value) == "tvdb_abcdefghijklmnop"
+    stored = run_db(stored_value)
+    assert stored != "tvdb_abcdefghijklmnop"
+    assert decrypt_provider_key(stored) == "tvdb_abcdefghijklmnop"
     assert mask_api_key(None) is None
 
 
