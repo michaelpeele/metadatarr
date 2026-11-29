@@ -4,6 +4,24 @@
 
 ---
 
+## Session 12 — Plan coverage for no ports published to host (metadatarr, internal only) (2026-11-29)
+
+**Goal:** Record the `metadatarr` service's lack of host port publications as an explicit, linked plan (sprint:roadmap-reconciliation). Documentation-only; no source, compose, config, dependency, build, image, or container state modified. Scope stays on `metadatarr` — the tailscale sidecar's `"${WEB_PORT:-5253}:80"` and `"5443:443"` host mappings are recorded as a service-scoped tension, not denied.
+
+**Changes:**
+- `.project_documents/PLAN-no-ports-published-internal-only.md` (new) — mirrors the docker-compose/arr-network plan structure. Goal, Requirements (compose lines 29-53: no `ports:`, `network_mode: "service:tailscale"` line 36, `127.0.0.1:5252` healthcheck line 47; consumer path `http://metadatarr:5252`; sidecar host ports lines 23-26; DESIGN §9.1/§12 and Key Decisions row authoritative; TECHNICAL line 77; `code/DOCKER.md` line 153 vs. lines 82/90 drift), File map, and service-scoped unchecked acceptance criteria.
+- `plan.md` — line 138 ticked and linked to the new plan after verification passed; no other line changed.
+- `.project_documents/PROGRESS.md` — this session note.
+
+**Verification (all green):**
+- `node scripts/test-plan-links.js` → `plan link tests passed`, exit 0 (run before ticking and again after the new relative link was added).
+- `npm test` (repo root) → all node suites passed, 133 backend pytest + 111 runtime pytest passed, 25 frontend Vitest passed; exit 0.
+- `git status --porcelain` → only the three commit-scope files from this task; pre-existing unrelated changes left untouched and unstaged.
+
+**Next:** Add TVDB provider adapter.
+
+---
+
 ## Session 11 — Plan coverage for provider adapter abstraction (BaseProvider + TMDB adapter) (2026-11-28)
 
 **Goal:** Capture the existing provider abstraction (`BaseProvider` contract + `TMDBProvider` adapter) as an explicit, linked plan. Documentation-only; no source or runtime code modified, no container promotion required.
