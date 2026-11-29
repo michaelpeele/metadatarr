@@ -41,6 +41,32 @@ class CachedMetadata(Base):
         Index('ix_cached_metadata_expires', 'expires_at'),
     )
 
+class CachedMetadataAccess(Base):
+    """Explicit read counters for cached metadata entries (background refresh input)."""
+
+    __tablename__ = "cached_metadata_access"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    media_type = Column(String(10), nullable=False)
+    tmdb_id = Column(Integer, nullable=False)
+    provider = Column(String(20), nullable=False, default='tmdb')
+    access_count = Column(Integer, nullable=False, default=1)
+    window_started_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    last_accessed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    last_refresh_attempt_at = Column(DateTime, nullable=True)
+    last_refreshed_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            'media_type', 'tmdb_id', 'provider',
+            name='uq_cached_metadata_access',
+        ),
+        Index('ix_cached_metadata_access_window', 'window_started_at'),
+        Index('ix_cached_metadata_access_last_accessed', 'last_accessed_at'),
+        Index('ix_cached_metadata_access_attempt', 'last_refresh_attempt_at'),
+    )
+
+
 class CachedImage(Base):
     __tablename__ = "cached_images"
     

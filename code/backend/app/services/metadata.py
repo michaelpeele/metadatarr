@@ -1,12 +1,13 @@
 import json
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
-from sqlalchemy import select, delete
+from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models import (
-    CachedMetadata, CachedImage, ManualMatch, RegisteredSource, Setting
+    CachedMetadata, CachedImage, CachedMetadataAccess, ManualMatch,
+    RegisteredSource, Setting,
 )
 from app.services.auth import AuthService
 from app.services.providers import (
@@ -114,6 +115,50 @@ class CacheService:
         await self.db.refresh(cached)
         return cached
     
+    async def record_metadata_access(
+        self, media_type: str, tmdb_id: int, provider: str = "tmdb"
+    ) -> None:
+        """Count one explicit detail/images read for a cached metadata entry.
+
+        Only the detail and cached-images metadata endpoints call this method;
+        searches, image-proxy reads and bulk-import freshness checks do not.
+        """
+        # Imported lazily: the refresh service uses CacheService for writes.
+        from app.services.cache_refresh import get_cache_refresh_config
+
+        config = await get_cache_refresh_config(self.db)
+        now = datetime.utcnow()
+        result = await self.db.execute(
+            select(CachedMetadataAccess).where(
+                CachedMetadataAccess.media_type == media_type,
+                CachedMetadataAccess.tmdb_id == tmdb_id,
+                CachedMetadataAccess.provider == provider,
+            )
+        )
+        access = result.scalar_one_or_none()
+        if access is None:
+            self.db.add(
+                CachedMetadataAccess(
+                    media_type=media_type,
+                    tmdb_id=tmdb_id,
+                    provider=provider,
+                    access_count=1,
+                    window_started_at=now,
+                    last_accessed_at=now,
+                )
+            )
+        else:
+            window_elapsed = now - access.window_started_at >= timedelta(
+                minutes=config["window_minutes"]
+            )
+            if window_elapsed:
+                access.access_count = 1
+                access.window_started_at = now
+            else:
+                access.access_count += 1
+            access.last_accessed_at = now
+        await self.db.commit()
+
     async def get_cached_image_info(self, image_path: str, provider: str = "tmdb") -> Optional[CachedImage]:
         """Get cached image info if not expired."""
         result = await self.db.execute(
@@ -176,6 +221,17 @@ class CacheService:
         image_result = await self.db.execute(
             delete(CachedImage).where(CachedImage.expires_at <= now)
         )
-        
+
+        # Drop access counters that no longer have a cache row; the returned
+        # count intentionally stays limited to metadata/image rows.
+        matching_cache = select(1).where(
+            CachedMetadata.media_type == CachedMetadataAccess.media_type,
+            CachedMetadata.tmdb_id == CachedMetadataAccess.tmdb_id,
+            CachedMetadata.provider == CachedMetadataAccess.provider,
+        )
+        await self.db.execute(
+            delete(CachedMetadataAccess).where(~exists(matching_cache))
+        )
+
         await self.db.commit()
         return metadata_result.rowcount + image_result.rowcount

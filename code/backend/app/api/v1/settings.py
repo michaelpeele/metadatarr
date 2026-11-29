@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 
 from app.core.config import settings as app_settings
@@ -9,6 +9,11 @@ from app.core.crypto import decrypt_provider_key, encrypt_provider_key
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.models import Setting
+from app.services.cache_refresh import (
+    default_config as cache_refresh_defaults,
+    get_cache_refresh_config,
+    set_cache_refresh_config,
+)
 from app.services.metadata import CacheService
 from app.services.providers import (
     PROVIDER_ORDER,
@@ -34,6 +39,13 @@ class SettingsResponse(BaseModel):
     enabled_providers: List[str]
     cache_ttl_days: int = 30
     image_cache_enabled: bool = True
+    cache_refresh_enabled: bool = True
+    cache_refresh_threshold: int = 3
+    cache_refresh_window_minutes: int = 1440
+    cache_refresh_lead_minutes: int = 60
+    cache_refresh_interval_minutes: int = 15
+    cache_refresh_max_entries: int = 25
+    cache_refresh_failure_cooldown_minutes: int = 60
 
 class SettingsUpdate(BaseModel):
     tmdb_api_key: Optional[str] = Field(None, min_length=1)
@@ -43,6 +55,23 @@ class SettingsUpdate(BaseModel):
     enabled_providers: Optional[List[str]] = None
     cache_ttl_days: Optional[int] = Field(None, ge=1, le=365)
     image_cache_enabled: Optional[bool] = None
+    cache_refresh_enabled: Optional[bool] = None
+    cache_refresh_threshold: Optional[int] = Field(None, ge=2, le=1000)
+    cache_refresh_window_minutes: Optional[int] = Field(None, ge=1, le=10080)
+    cache_refresh_lead_minutes: Optional[int] = Field(None, ge=1, le=1440)
+    cache_refresh_interval_minutes: Optional[int] = Field(None, ge=1, le=10080)
+    cache_refresh_max_entries: Optional[int] = Field(None, ge=1, le=500)
+    cache_refresh_failure_cooldown_minutes: Optional[int] = Field(None, ge=1, le=10080)
+
+    @model_validator(mode="after")
+    def validate_refresh_window(self):
+        lead = self.cache_refresh_lead_minutes
+        window = self.cache_refresh_window_minutes
+        if lead is not None and window is not None and lead > window:
+            raise ValueError("cache_refresh_lead_minutes must not exceed cache_refresh_window_minutes")
+        if lead is None and window is not None and window < cache_refresh_defaults()["lead_minutes"]:
+            raise ValueError("cache_refresh_lead_minutes must not exceed cache_refresh_window_minutes")
+        return self
 
 def mask_api_key(key: Optional[str]) -> Optional[str]:
     """Mask API key for secure response (show first 4 and last 4 chars)."""
@@ -58,7 +87,8 @@ async def get_settings(
     """Get current settings."""
     cache = CacheService(db)
     ttl = await cache.get_ttl_days()
-    
+    refresh_config = await get_cache_refresh_config(db)
+
     tmdb_key_result = await db.execute(
         select(Setting).where(Setting.key == "tmdb_api_key")
     )
@@ -123,7 +153,8 @@ async def get_settings(
         anilist_api_key=mask_api_key(anilist_key_value),
         enabled_providers=enabled_providers,
         cache_ttl_days=ttl,
-        image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True
+        image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True,
+        **{f"cache_refresh_{name}": value for name, value in refresh_config.items()},
     )
 
 @router.patch("", response_model=SettingsResponse)
@@ -217,8 +248,19 @@ async def update_settings(
             )
             db.add(setting)
     
+    refresh_updates = {
+        name: value
+        for name in cache_refresh_defaults()
+        if (value := getattr(settings_update, f"cache_refresh_{name}")) is not None
+    }
+    if refresh_updates:
+        try:
+            await set_cache_refresh_config(db, refresh_updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
     await db.commit()
-    
+
     return await get_settings(db, current_key)
 
 @router.post("/cache/cleanup", status_code=status.HTTP_200_OK)

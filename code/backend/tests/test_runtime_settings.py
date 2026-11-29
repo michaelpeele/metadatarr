@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import delete, select, update
 
 from app.api.v1.settings import mask_api_key
-from app.models import CachedImage, CachedMetadata
+from app.models import CachedImage, CachedMetadata, CachedMetadataAccess
+from app.services.cache_refresh import default_config as cache_refresh_defaults
 from app.services.metadata import CacheService
 
 
@@ -19,6 +20,9 @@ def test_settings_defaults_and_masked_provider_key(client, auth_headers):
     assert body["cache_ttl_days"] == 30
     assert body["image_cache_enabled"] is True
     assert body["enabled_providers"] == ["tmdb", "tvdb", "omdb", "anilist"]
+    expected_refresh = cache_refresh_defaults()
+    for key, value in expected_refresh.items():
+        assert body[f"cache_refresh_{key}"] == value
 
 
 def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_headers):
@@ -29,6 +33,13 @@ def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_head
             "tmdb_api_key": "tmdb_abcdefghijklmnop",
             "cache_ttl_days": 7,
             "image_cache_enabled": False,
+            "cache_refresh_enabled": False,
+            "cache_refresh_threshold": 9,
+            "cache_refresh_window_minutes": 600,
+            "cache_refresh_lead_minutes": 25,
+            "cache_refresh_interval_minutes": 30,
+            "cache_refresh_max_entries": 40,
+            "cache_refresh_failure_cooldown_minutes": 120,
         },
     )
 
@@ -37,6 +48,13 @@ def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_head
     assert body["tmdb_api_key"] == "tmdb*************mnop"
     assert body["cache_ttl_days"] == 7
     assert body["image_cache_enabled"] is False
+    assert body["cache_refresh_enabled"] is False
+    assert body["cache_refresh_threshold"] == 9
+    assert body["cache_refresh_window_minutes"] == 600
+    assert body["cache_refresh_lead_minutes"] == 25
+    assert body["cache_refresh_interval_minutes"] == 30
+    assert body["cache_refresh_max_entries"] == 40
+    assert body["cache_refresh_failure_cooldown_minutes"] == 120
 
     current = client.get("/v1/settings", headers=auth_headers)
     assert current.status_code == 200
@@ -74,6 +92,11 @@ def test_settings_patch_persists_enabled_providers(client, auth_headers):
         {"tmdb_api_key": ""},
         {"cache_ttl_days": 0},
         {"cache_ttl_days": 366},
+        {"cache_refresh_threshold": 1},
+        {"cache_refresh_window_minutes": 10081},
+        {"cache_refresh_max_entries": 501},
+        {"cache_refresh_failure_cooldown_minutes": 0},
+        {"cache_refresh_window_minutes": 5, "cache_refresh_lead_minutes": 60},
     ],
 )
 def test_settings_patch_validation(client, auth_headers, payload):
@@ -134,6 +157,43 @@ def test_cache_cleanup_reports_deleted_expired_rows(client, auth_headers, run_db
     assert response.status_code == 200
     assert response.json()["deleted_count"] == 2
     assert run_db(count_cache) == (1, 1)
+
+
+def test_cache_cleanup_removes_stale_access_rows_without_changing_count(client, auth_headers, run_db):
+    now = datetime.utcnow()
+
+    async def seed(db):
+        db.add_all(
+            [
+                CachedMetadata(
+                    media_type="movie", tmdb_id=1, provider="tmdb", raw_json="{}",
+                    expires_at=now - timedelta(days=1),
+                ),
+                CachedMetadata(
+                    media_type="movie", tmdb_id=2, provider="tmdb", raw_json="{}",
+                    expires_at=now + timedelta(days=1),
+                ),
+                CachedMetadataAccess(
+                    media_type="movie", tmdb_id=1, provider="tmdb", access_count=4,
+                    window_started_at=now, last_accessed_at=now,
+                ),
+                CachedMetadataAccess(
+                    media_type="movie", tmdb_id=2, provider="tmdb", access_count=4,
+                    window_started_at=now, last_accessed_at=now,
+                ),
+            ]
+        )
+        await db.commit()
+
+    async def access_ids(db):
+        rows = (await db.execute(select(CachedMetadataAccess))).scalars().all()
+        return [row.tmdb_id for row in rows]
+
+    run_db(seed)
+    response = client.post("/v1/settings/cache/cleanup", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["deleted_count"] == 1
+    assert run_db(access_ids) == [2]
 
 
 def test_cache_ttl_expiry_and_hit_behavior(run_db):

@@ -2,7 +2,10 @@ import importlib
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, sources, metadata, matches, settings as settings_router, images, plex
+from app.api.v1 import (
+    auth, sources, metadata, matches, settings as settings_router, images, plex,
+    cache_refresh,
+)
 
 # ``import`` is a Python keyword, so the router must be loaded by module name.
 import_router = importlib.import_module("app.api.v1.import")
@@ -17,3 +20,4 @@ api_router.include_router(settings_router.router, prefix="/settings", tags=["set
 api_router.include_router(images.router, prefix="/images", tags=["images"])
 api_router.include_router(plex.router, prefix="/plex", tags=["plex"])
 api_router.include_router(import_router.router, prefix="/import", tags=["import"])
+api_router.include_router(cache_refresh.router, prefix="/cache-refresh", tags=["cache-refresh"])

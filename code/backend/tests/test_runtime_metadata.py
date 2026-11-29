@@ -4,10 +4,10 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from app.models import CachedImage
+from app.models import CachedImage, CachedMetadataAccess
 
 
-def test_metadata_search_miss_and_hit_with_stub(client, stub_tmdb):
+def test_metadata_search_miss_and_hit_with_stub(client, stub_tmdb, run_db):
     stub_tmdb.search_results = []
     miss = client.get("/v1/metadata/search", params={"q": "Nope", "media_type": "movie"})
 
@@ -34,8 +34,13 @@ def test_metadata_search_miss_and_hit_with_stub(client, stub_tmdb):
     assert "x-cache" not in hit.headers
     assert stub_tmdb.search_calls == [("Nope", "movie", None), ("Hit", "movie", None)]
 
+    async def access_rows(db):
+        return (await db.execute(select(CachedMetadataAccess))).scalars().all()
 
-def test_movie_detail_caching_uses_stub_once(client, auth_headers, stub_tmdb):
+    assert run_db(access_rows) == []
+
+
+def test_movie_detail_caching_uses_stub_once(client, auth_headers, stub_tmdb, run_db):
     stub_tmdb.details = {
         "tmdb_id": 101,
         "title": "Movie",
@@ -61,6 +66,20 @@ def test_movie_detail_caching_uses_stub_once(client, auth_headers, stub_tmdb):
     assert first.json()["matched_by_manual"] is False
     assert stub_tmdb.detail_calls == [(101, "movie")]
     assert stub_tmdb.image_calls == [(101, "movie")]
+
+    async def access_count(db):
+        row = (
+            await db.execute(
+                select(CachedMetadataAccess).where(
+                    CachedMetadataAccess.media_type == "movie",
+                    CachedMetadataAccess.tmdb_id == 101,
+                    CachedMetadataAccess.provider == "tmdb",
+                )
+            )
+        ).scalar_one_or_none()
+        return row.access_count if row else None
+
+    assert run_db(access_count) == 2
 
 
 def test_tv_detail_caching_uses_stub_once(client, auth_headers, stub_tmdb):
@@ -134,7 +153,7 @@ def test_season_and_episode_detail_caching(client, auth_headers, stub_tmdb):
     assert stub_tmdb.image_calls == [(301, "tv"), (302, "tv")]
 
 
-def test_metadata_images_endpoint_uses_cached_images(client, auth_headers, stub_tmdb):
+def test_metadata_images_endpoint_uses_cached_images(client, auth_headers, stub_tmdb, run_db):
     stub_tmdb.details = {
         "tmdb_id": 101,
         "title": "Movie",
@@ -155,6 +174,20 @@ def test_metadata_images_endpoint_uses_cached_images(client, auth_headers, stub_
     assert images.status_code == 200
     assert images.json() == {"posters": [{"file_path": "/cached.jpg"}]}
     assert stub_tmdb.image_calls == [(101, "movie")]
+
+    async def access_count(db):
+        row = (
+            await db.execute(
+                select(CachedMetadataAccess).where(
+                    CachedMetadataAccess.media_type == "movie",
+                    CachedMetadataAccess.tmdb_id == 101,
+                )
+            )
+        ).scalar_one_or_none()
+        return row.access_count if row else None
+
+    # Detail + cached-images reads both count; the uncached fetch does not.
+    assert run_db(access_count) == 2
 
 
 def test_image_proxy_serves_cached_content_type(
@@ -191,6 +224,11 @@ def test_image_proxy_serves_cached_content_type(
     assert response.headers["Cache-Control"] == "public, max-age=86400"
     assert response.headers["content-type"].startswith("image/webp")
     assert run_db(count_cached) == 1
+
+    async def access_rows(db):
+        return (await db.execute(select(CachedMetadataAccess))).scalars().all()
+
+    assert run_db(access_rows) == []
 
 
 def test_image_proxy_rejects_invalid_size(client, auth_headers):

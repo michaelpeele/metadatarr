@@ -306,6 +306,7 @@ async def get_media_metadata(
     # Check cache first
     cached = await cache.get_cached_metadata(media_type, tmdb_id, identity)
     if cached:
+        await cache.record_metadata_access(media_type, tmdb_id, identity)
         return MetadataResponse(**cached, matched_by_manual=bool(source_id and manual_match))
     
     # Fetch from the selected provider
@@ -317,7 +318,8 @@ async def get_media_metadata(
         
         # Cache the result under the provider identity
         await cache.set_cached_metadata(media_type, tmdb_id, identity, details)
-        
+        await cache.record_metadata_access(media_type, tmdb_id, identity)
+
         return MetadataResponse(**details, matched_by_manual=bool(source_id and manual_match))
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
@@ -343,6 +345,7 @@ async def get_media_images(
 
     cached = await cache.get_cached_metadata(media_type, tmdb_id, identity)
     if cached and "images" in cached:
+        await cache.record_metadata_access(media_type, tmdb_id, identity)
         return cached["images"]
     
     try:

@@ -30,6 +30,25 @@ def test_settings_contract():
     assert "def mask_api_key(key: Optional[str]) -> Optional[str]:" in settings
     assert "cache_ttl_days: int = 30" in settings
     assert "@router.post(\"/cache/cleanup\", status_code=status.HTTP_200_OK)" in settings
+    for field in (
+        "cache_refresh_enabled", "cache_refresh_threshold",
+        "cache_refresh_window_minutes", "cache_refresh_lead_minutes",
+        "cache_refresh_interval_minutes", "cache_refresh_max_entries",
+        "cache_refresh_failure_cooldown_minutes",
+    ):
+        assert field in settings
+
+
+def test_cache_refresh_contract():
+    router = read("code/backend/app/api/v1/cache_refresh.py")
+    api_init = read("code/backend/app/api/v1/__init__.py")
+    service = read("code/backend/app/services/cache_refresh.py")
+
+    assert '@router.get("/status", response_model=CacheRefreshStatusResponse)' in router
+    assert 'status_code=status.HTTP_202_ACCEPTED' in router
+    assert 'include_router(cache_refresh.router, prefix="/cache-refresh"' in api_init
+    assert 'RUNNING_KEY = "cache_refresh_running"' in service
+    assert 'STATUS_KEY = "cache_refresh_status"' in service
 
 
 @pytest.mark.parametrize(

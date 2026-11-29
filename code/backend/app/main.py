@@ -42,9 +42,16 @@ async def lifespan(app: FastAPI):
         print(f"MetaDatarr Initial API Key: {initial_key}")
         print(f"Save this key - it will not be shown again!")
         print(f"{'='*60}\n")
-    yield
-    # Shutdown
-    await engine.dispose()
+
+    # Start after init_db without awaiting a refresh cycle or any network call.
+    from app.services.cache_refresh import start_scheduler, stop_scheduler
+    start_scheduler(app)
+    try:
+        yield
+    finally:
+        # Shutdown: cancel/await the loop before the engine is disposed.
+        await stop_scheduler(app)
+        await engine.dispose()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
