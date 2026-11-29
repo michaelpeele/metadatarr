@@ -45,7 +45,7 @@ Core proxy/cache with UI and auth.
 - [x] TVDB provider adapter
 - [x] OMDb provider adapter
 - [x] AniList provider adapter (anime)
-- [ ] Multi-provider search (query all enabled providers, merge)
+- [x] Multi-provider search (query all enabled providers, merge)
 - [ ] Provider API key encryption at rest
 - [ ] Bulk metadata import (pre-cache entire library)
 - [ ] Background cache refresh for frequently-accessed entries

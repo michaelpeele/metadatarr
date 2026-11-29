@@ -86,9 +86,10 @@ export const updateSource = (id, data) => apiFetch(`/sources/${id}`, {
 export const deleteSource = (id) => apiFetch(`/sources/${id}`, { method: 'DELETE' })
 
 // Match endpoints
-export const searchMatches = (query, mediaType, year) => {
+export const searchMatches = (query, mediaType, year, provider) => {
   const params = new URLSearchParams({ q: query, media_type: mediaType })
   if (year) params.append('year', year)
+  if (provider) params.append('provider', provider)
   return apiFetch(`/matches/search?${params}`)
 }
 

@@ -17,7 +17,9 @@ from app.services.providers import (
     TVDBProvider,
     OMDBProvider,
     AniListProvider,
+    load_enabled_providers,
 )
+from app.services.search import search_all_providers
 from app.core.config import settings
 
 router = APIRouter()
@@ -207,13 +209,33 @@ async def search_media(
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
     page: int = Query(1, ge=1),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist|all)$"),
+    db: AsyncSession = Depends(get_db),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
     anilist: Optional[AniListProvider] = Depends(_optional_anilist),
 ):
-    """Search the selected provider for movies or TV shows."""
+    """Search one provider or all enabled providers for movies or TV shows."""
+    if provider == "all":
+        enabled_providers = await load_enabled_providers(db)
+        results = await search_all_providers(
+            q,
+            media_type,
+            year,
+            enabled_providers,
+            {
+                "tmdb": tmdb,
+                "tvdb": tvdb,
+                "omdb": omdb,
+                "anilist": anilist,
+            },
+        )
+        candidates = [MatchCandidate(**candidate) for candidate in results]
+        return MediaSearchResult(
+            candidates=candidates, total_results=len(candidates), page=page
+        )
+
     provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     label = provider.upper()
     try:

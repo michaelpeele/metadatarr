@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     # AniList (optional token; public GraphQL needs no auth)
     ANILIST_API_KEY: Optional[str] = None
+    DEFAULT_ENABLED_PROVIDERS: str = "tmdb,tvdb,omdb,anilist"
     
     model_config = SettingsConfigDict(
         env_file=".env",

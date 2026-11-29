@@ -5,6 +5,7 @@ import { searchMatches, createMatch } from '../api'
 function MatchModal({ item, sourceId, mediaType, onClose, onComplete }) {
   const [searchQuery, setSearchQuery] = useState(item.title)
   const [searchYear, setSearchYear] = useState(item.year || '')
+  const [searchProvider, setSearchProvider] = useState('')
   const [candidates, setCandidates] = useState([])
   const [loading, setLoading] = useState(false)
   const [selectedCandidate, setSelectedCandidate] = useState(null)
@@ -22,7 +23,7 @@ function MatchModal({ item, sourceId, mediaType, onClose, onComplete }) {
     
     setLoading(true)
     try {
-      const results = await searchMatches(searchQuery, mediaType, searchYear || undefined)
+      const results = await searchMatches(searchQuery, mediaType, searchYear || undefined, searchProvider || undefined)
       setCandidates(results.candidates)
     } catch (err) {
       console.error('Search failed:', err)
@@ -102,6 +103,21 @@ function MatchModal({ item, sourceId, mediaType, onClose, onComplete }) {
                 placeholder="Year"
                 className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
+            </div>
+            <div className="w-40">
+              <select
+                value={searchProvider}
+                onChange={(e) => setSearchProvider(e.target.value)}
+                aria-label="Search provider"
+                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500"
+              >
+                <option value="">Default (TMDB)</option>
+                <option value="all">All providers</option>
+                <option value="tmdb">TMDB</option>
+                <option value="tvdb">TVDB</option>
+                <option value="omdb">OMDb</option>
+                <option value="anilist">AniList</option>
+              </select>
             </div>
             <button
               onClick={handleSearch}

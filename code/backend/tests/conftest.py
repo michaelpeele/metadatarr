@@ -26,12 +26,14 @@ os.environ["IMAGE_CACHE_DIR"] = str(TEST_IMAGE_CACHE_DIR)
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api.v1 import matches as matches_api
 from app.api.v1 import metadata as metadata_api
 from app.core.database import Base
 from app.main import app
+from app.models import Setting
 
 
 class StubTVDBProvider:
@@ -267,6 +269,27 @@ def stub_anilist():
 @pytest.fixture
 def run_db():
     return run_with_db
+
+
+@pytest.fixture
+def set_enabled_providers(run_db):
+    def setter(providers):
+        async def update(db):
+            value = ",".join(providers) if providers else "disabled"
+            setting = (
+                await db.execute(
+                    select(Setting).where(Setting.key == "provider_enabled")
+                )
+            ).scalar_one_or_none()
+            if setting:
+                setting.value = value
+            else:
+                db.add(Setting(key="provider_enabled", value=value))
+            await db.commit()
+
+        run_db(update)
+
+    return setter
 
 
 @pytest.fixture

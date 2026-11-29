@@ -1,6 +1,6 @@
 # MetaDatarr — Design
 
-> **Last updated:** 2026-11-26
+> **Last updated:** 2026-11-29
 > **Status:** Alpha implementation present — design remains reference; source wins on conflict.
 > **API note:** Routes below are target design. Current alpha routes are in [TECHNICAL.md](TECHNICAL.md) and enforced by code.
 > **Stack note:** TypeScript rows below are target design. Current alpha frontend uses JavaScript (JSX).
@@ -14,7 +14,7 @@ logos) is cached locally so that identical requests never hit the upstream provi
 
 MetaDatarr also provides a web UI for:
 - API key management (view, rotate)
-- Provider configuration (TMDB and future providers)
+- Provider configuration (TMDB, TVDB, OMDb, AniList)
 - Poster library view with match/unmatch workflow
 - Cache visibility
 - TTL configuration (per content type, 30-day defaults)
@@ -55,7 +55,7 @@ Think of it as **a local SkyHook + mini library dashboard**.
 ## 3. Scope
 
 **In scope (v1):**
-- TMDB as the first (and only) metadata provider.
+- Four metadata provider adapters: TMDB, TVDB, OMDb, AniList.
 - HTTP API that mirrors the subset of TMDB endpoints that consuming apps need.
 - **Image proxying** — posters, backdrops, stills, logos cached and served locally.
 - SQLite storage of raw provider responses + match state.
@@ -64,18 +64,19 @@ Think of it as **a local SkyHook + mini library dashboard**.
 - **MetaDatarr API key system** for authenticating consuming apps.
 - **Web UI** with:
   - API key management (view current, generate new / invalidate old)
-  - Provider configuration (add/edit TMDB API key)
+  - Provider configuration (add/edit keys, enable/disable providers)
   - Poster view with filtering by type, source folder, match status
   - Match/unmatch workflow (poster click → candidate search → select)
   - TTL settings (per content type, with UI controls)
   - Path mappings (configure media folder paths per install)
 - Docker deployment on `arr_network` (no host ports published).
 - **Tailscale access** for the UI (end users adjust port via docker-compose).
-- Seed for future provider extensibility (TVDB, OMDb, AniList, etc.).
+- Multi-provider search across every enabled provider (`provider=all`) with merged,
+  normalized candidates.
 
 **Out of scope (v1):**
 - Background refresh / proactive cache warming.
-- Multi-provider failover (TMDB-only for now).
+- Cross-provider field remapping beyond normalized search candidates.
 - Media file management, library scanning, or playback — that's Curatarr/Splitarr's job.
 - External-facing security hardening (see ROADMAP).
 - Public GitHub release (see ROADMAP).
@@ -113,8 +114,8 @@ Think of it as **a local SkyHook + mini library dashboard**.
 │                     │                             │
 │  ┌──────────────────▼─────────────────────────┐  │
 │  │          Provider Adapters                 │  │
-│  │  - TMDB adapter (v1)                       │  │
-│  │  - (future: TVDB, OMDb, AniList, etc.)     │  │
+│  │  - TMDB, TVDB, OMDb, AniList adapters      │  │
+│  │  - Enabled-provider registry + fan-out     │  │
 │  └────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────┘
 ```
@@ -164,7 +165,7 @@ User opens Poster View in browser
     │   └── Modal opens:
     │       ├── Pre-filled search from shortened folder name
     │       ├── Search bar (editable)
-    │       ├── Candidate results from TMDB (via MetaDatarr cache)
+    │       ├── Candidate results from enabled providers (merged)
     │       ├── User selects a candidate → match saved
     │       └── Modal closes, poster moves to Matched
     │
@@ -227,13 +228,17 @@ The MetaDatarr UI has its own session auth (local, not internet-exposed).
 ### 6.2 Search
 
 ```
-GET /v1/search
-  ?query=breaking+bad
-  &type=movie|tv|person
-  &language=en-US
+GET /v1/metadata/search
+  ?q=breaking+bad
+  &media_type=movie|tv
+  &year=2008
   &page=1
-  &provider=tmdb
+  &provider=tmdb|tvdb|omdb|anilist|all
 ```
+
+`provider=all` queries every enabled provider from the `provider_enabled`
+setting, returns candidates in fixed provider order, and keeps results from
+single-provider failures isolated.
 
 ### 6.3 Movie Detail
 
@@ -542,7 +547,7 @@ Opened when clicking an unmatched poster.
 
 - Pre-populated search from folder name (stripped of year, cleaned up)
 - Editable search bar for manual override
-- Results from TMDB (via MetaDatarr cache)
+- Results from every enabled provider (merged, deduped, ordered)
 - "Select" saves the match
 - "Skip" closes without matching
 - "Cancel" closes modal
@@ -551,7 +556,7 @@ Opened when clicking an unmatched poster.
 
 **Tabs:**
 1. **API Keys** — view masked active key, generate new (warns: old key invalidated), revoke
-2. **Providers** — add/edit TMDB key, test connection, enable/disable
+2. **Providers** — add/edit keys, test connection, enable/disable
 3. **Cache** — view stats, purge by type or all, **edit TTL per content type**
 4. **Sources** — view registered source folders, remove sources
 5. **Path Mappings** — translate host paths ↔ container paths so source folders
@@ -765,9 +770,10 @@ This populates the poster view in MetaDatarr's UI for matching.
 
 ## 14. Future Extensibility
 
-- **Provider adapters:** Add TVDB, OMDb, AniList by implementing `BaseProvider`
-  and registering in the providers table via the UI.
-- **Multi-provider search:** Search across all configured providers, merge results.
+- **Provider adapters:** Add another provider by implementing `BaseProvider`,
+  adding it to the registry order, and exposing its key in Settings.
+- **Multi-provider search (delivered):** `provider=all` queries every enabled
+  provider once, normalizes and dedupes candidates, and isolates failures.
 - **Background refresh:** Periodic task to refresh expiring entries (v2).
 - **Bulk import:** Pre-cache metadata for an entire library in one pass (v2).
 - **Encrypted provider keys:** Encrypt API keys at rest (v2).

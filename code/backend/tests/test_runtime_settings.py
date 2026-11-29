@@ -18,6 +18,7 @@ def test_settings_defaults_and_masked_provider_key(client, auth_headers):
     assert body["tmdb_api_key"] is None
     assert body["cache_ttl_days"] == 30
     assert body["image_cache_enabled"] is True
+    assert body["enabled_providers"] == ["tmdb", "tvdb", "omdb", "anilist"]
 
 
 def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_headers):
@@ -40,6 +41,31 @@ def test_settings_patch_updates_masked_key_ttl_and_image_cache(client, auth_head
     current = client.get("/v1/settings", headers=auth_headers)
     assert current.status_code == 200
     assert current.json() == body
+
+
+def test_settings_patch_persists_enabled_providers(client, auth_headers):
+    patched = client.patch(
+        "/v1/settings",
+        headers=auth_headers,
+        json={"enabled_providers": ["anilist", "tmdb"]},
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["enabled_providers"] == ["tmdb", "anilist"]
+
+    current = client.get("/v1/settings", headers=auth_headers)
+    assert current.status_code == 200
+    assert current.json()["enabled_providers"] == ["tmdb", "anilist"]
+
+    empty = client.patch(
+        "/v1/settings", headers=auth_headers, json={"enabled_providers": []}
+    )
+    assert empty.status_code == 200
+    assert empty.json()["enabled_providers"] == []
+    assert (
+        client.get("/v1/settings", headers=auth_headers).json()["enabled_providers"]
+        == []
+    )
 
 
 @pytest.mark.parametrize(

@@ -196,3 +196,135 @@ def test_image_proxy_serves_cached_content_type(
 def test_image_proxy_rejects_invalid_size(client, auth_headers):
     response = client.get("/v1/images/not-a-size/poster.jpg", headers=auth_headers)
     assert response.status_code == 400
+
+
+def test_metadata_all_providers_merge_with_dedupe_and_order(
+    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+):
+    set_enabled_providers(["anilist", "omdb", "tvdb", "tmdb"])
+    stub_tmdb.search_results = [
+        {"id": 1, "title": "TMDB Hit"},
+        {"id": 1, "title": "TMDB Duplicate"},
+    ]
+    stub_tvdb.search_results = [{"id": 1, "name": "TVDB Hit"}]
+    stub_omdb.search_results = [{"id": 3, "title": "OMDb Hit"}]
+    stub_anilist.search_results = [{"id": 3, "title": "AniList Hit"}]
+
+    response = client.get(
+        "/v1/metadata/search",
+        params={"q": "Merge", "media_type": "movie", "provider": "all"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["page"] == 1
+    assert body["total_results"] == 4
+    assert [c["provider"] for c in body["candidates"]] == [
+        "tmdb",
+        "tvdb",
+        "omdb",
+        "anilist",
+    ]
+    assert [c["tmdb_id"] for c in body["candidates"]] == [1, 1, 3, 3]
+    assert [c["title"] for c in body["candidates"]] == [
+        "TMDB Hit",
+        "TVDB Hit",
+        "OMDb Hit",
+        "AniList Hit",
+    ]
+    for stub in (stub_tmdb, stub_tvdb, stub_omdb, stub_anilist):
+        assert stub.search_calls == [("Merge", "movie", None)]
+
+
+def test_metadata_all_providers_respects_enabled_subset(
+    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+):
+    set_enabled_providers(["omdb", "tmdb"])
+    stub_tmdb.search_results = [{"id": 10, "title": "TMDB Only"}]
+    stub_omdb.search_results = [{"id": 20, "title": "OMDb Only"}]
+
+    response = client.get(
+        "/v1/metadata/search",
+        params={"q": "Subset", "media_type": "tv", "provider": "all"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [c["provider"] for c in body["candidates"]] == ["tmdb", "omdb"]
+    assert stub_tmdb.search_calls == [("Subset", "tv", None)]
+    assert stub_omdb.search_calls == [("Subset", "tv", None)]
+    assert stub_tvdb.search_calls == []
+    assert stub_anilist.search_calls == []
+
+
+def test_metadata_all_providers_empty_enabled_set_returns_empty(
+    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+):
+    set_enabled_providers([])
+
+    response = client.get(
+        "/v1/metadata/search",
+        params={"q": "Empty", "media_type": "movie", "provider": "all"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"candidates": [], "total_results": 0, "page": 1}
+    assert stub_tmdb.search_calls == []
+    assert stub_tvdb.search_calls == []
+    assert stub_omdb.search_calls == []
+    assert stub_anilist.search_calls == []
+
+
+def test_metadata_all_providers_isolates_provider_failure(
+    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+):
+    stub_tmdb.search_results = [{"id": 1, "title": "TMDB"}]
+    stub_tvdb.search_results = [{"id": 2, "title": "TVDB"}]
+    stub_anilist.search_results = [{"id": 4, "title": "AniList"}]
+
+    async def failing_search(query, media_type, year=None):
+        raise RuntimeError("OMDb unavailable")
+
+    stub_omdb.search = failing_search
+
+    response = client.get(
+        "/v1/metadata/search",
+        params={"q": "Partial", "media_type": "movie", "provider": "all"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_results"] == 3
+    assert [c["provider"] for c in body["candidates"]] == ["tmdb", "tvdb", "anilist"]
+    assert stub_tmdb.search_calls == [("Partial", "movie", None)]
+    assert stub_tvdb.search_calls == [("Partial", "movie", None)]
+    assert stub_anilist.search_calls == [("Partial", "movie", None)]
+
+
+def test_metadata_single_provider_behavior_unchanged(
+    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+):
+    set_enabled_providers(["tvdb"])
+    stub_tmdb.search_results = [{"id": 5, "title": "Single"}]
+
+    response = client.get(
+        "/v1/metadata/search",
+        params={"q": "Single", "media_type": "movie", "provider": "tmdb"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["page"] == 1
+    assert body["total_results"] == 1
+    assert len(body["candidates"]) == 1
+    candidate = body["candidates"][0]
+    assert candidate["tmdb_id"] == 5
+    assert candidate["title"] == "Single"
+    assert candidate["provider"] == "tmdb"
+    assert candidate["media_type"] == "movie"
+    assert candidate["genre_ids"] == []
+    assert candidate["vote_average"] == 0
+    assert stub_tmdb.search_calls == [("Single", "movie", None)]
+    assert stub_tvdb.search_calls == []
+    assert stub_omdb.search_calls == []
+    assert stub_anilist.search_calls == []

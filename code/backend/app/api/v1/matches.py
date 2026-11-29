@@ -17,7 +17,9 @@ from app.services.providers import (
     TVDBProvider,
     OMDBProvider,
     AniListProvider,
+    load_enabled_providers,
 )
+from app.services.search import search_all_providers
 from app.services.plex import PlexService
 from app.core.config import settings
 
@@ -202,14 +204,34 @@ async def search_match_candidates(
     q: str = Query(..., min_length=1),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist|all)$"),
+    db: AsyncSession = Depends(get_db),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
     anilist: Optional[AniListProvider] = Depends(_optional_anilist),
     current_key: str = Depends(get_current_api_key)
 ):
-    """Search the selected provider for match candidates (used by match modal)."""
+    """Search one provider or all enabled providers for match candidates."""
+    if provider == "all":
+        enabled_providers = await load_enabled_providers(db)
+        results = await search_all_providers(
+            q,
+            media_type,
+            year,
+            enabled_providers,
+            {
+                "tmdb": tmdb,
+                "tvdb": tvdb,
+                "omdb": omdb,
+                "anilist": anilist,
+            },
+        )
+        candidates = [MatchCandidate(**candidate) for candidate in results]
+        return SearchMatchesResponse(
+            candidates=candidates, total_results=len(candidates)
+        )
+
     provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     label = provider.upper()
     try:

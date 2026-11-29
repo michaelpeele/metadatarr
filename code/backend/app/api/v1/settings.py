@@ -2,13 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import List, Optional
 
 from app.core.config import settings as app_settings
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.models import Setting
 from app.services.metadata import CacheService
+from app.services.providers import (
+    PROVIDER_ORDER,
+    parse_enabled_providers,
+    serialize_enabled_providers,
+)
 
 router = APIRouter()
 
@@ -17,6 +22,7 @@ class SettingsResponse(BaseModel):
     tvdb_api_key: Optional[str] = None
     omdb_api_key: Optional[str] = None
     anilist_api_key: Optional[str] = None
+    enabled_providers: List[str]
     cache_ttl_days: int = 30
     image_cache_enabled: bool = True
 
@@ -25,6 +31,7 @@ class SettingsUpdate(BaseModel):
     tvdb_api_key: Optional[str] = Field(None, min_length=1)
     omdb_api_key: Optional[str] = Field(None, min_length=1)
     anilist_api_key: Optional[str] = Field(None, min_length=1)
+    enabled_providers: Optional[List[str]] = None
     cache_ttl_days: Optional[int] = Field(None, ge=1, le=365)
     image_cache_enabled: Optional[bool] = None
 
@@ -67,6 +74,16 @@ async def get_settings(
         select(Setting).where(Setting.key == "image_cache_enabled")
     )
     image_cache_setting = image_cache_result.scalar_one_or_none()
+
+    enabled_providers_result = await db.execute(
+        select(Setting).where(Setting.key == "provider_enabled")
+    )
+    enabled_providers_setting = enabled_providers_result.scalar_one_or_none()
+    enabled_providers = (
+        parse_enabled_providers(enabled_providers_setting.value)
+        if enabled_providers_setting
+        else list(PROVIDER_ORDER)
+    )
     
     tvdb_key_value = (
         tvdb_key_setting.value if tvdb_key_setting else (app_settings.TVDB_API_KEY or None)
@@ -85,6 +102,7 @@ async def get_settings(
         tvdb_api_key=mask_api_key(tvdb_key_value),
         omdb_api_key=mask_api_key(omdb_key_value),
         anilist_api_key=mask_api_key(anilist_key_value),
+        enabled_providers=enabled_providers,
         cache_ttl_days=ttl,
         image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True
     )
@@ -137,6 +155,16 @@ async def update_settings(
         else:
             setting = Setting(key="anilist_api_key", value=settings_update.anilist_api_key)
             db.add(setting)
+
+    if settings_update.enabled_providers is not None:
+        value = serialize_enabled_providers(settings_update.enabled_providers)
+        result = await db.execute(select(Setting).where(Setting.key == "provider_enabled"))
+        setting = result.scalar_one_or_none()
+        if setting:
+            setting.value = value
+            setting.updated_at = __import__('datetime').datetime.utcnow()
+        else:
+            db.add(Setting(key="provider_enabled", value=value))
 
     if settings_update.cache_ttl_days is not None:
         await cache.set_ttl_days(settings_update.cache_ttl_days)

@@ -22,6 +22,7 @@ const installRoutes = () => {
         tmdb_api_key: 'tmdb*************mnop',
         cache_ttl_days: 30,
         image_cache_enabled: true,
+        enabled_providers: ['tmdb', 'tvdb', 'omdb', 'anilist'],
       })
     }
     if (pathname === '/api/v1/auth/keys/status') {
@@ -65,8 +66,26 @@ describe('settings page', () => {
     expect(patchBody()).toEqual({
       cache_ttl_days: 30,
       image_cache_enabled: true,
+      enabled_providers: ['tmdb', 'tvdb', 'omdb', 'anilist'],
     })
     expect(await screen.findByText('Settings saved successfully')).toBeTruthy()
+  })
+
+  it('renders enabled provider controls from GET data and persists changes', async () => {
+    installRoutes()
+    render(<SettingsPage onApiKeyCleared={vi.fn()} />)
+
+    const tmdb = await screen.findByLabelText('TMDB')
+    const tvdb = screen.getByLabelText('TVDB')
+    expect(tmdb.checked).toBe(true)
+    expect(tvdb.checked).toBe(true)
+
+    fireEvent.click(tvdb)
+    expect(tvdb.checked).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+
+    await waitFor(() => expect(patchBody()).not.toBeNull())
+    expect(patchBody().enabled_providers).toEqual(['tmdb', 'omdb', 'anilist'])
   })
 
   it('saves a newly entered TMDB key', async () => {

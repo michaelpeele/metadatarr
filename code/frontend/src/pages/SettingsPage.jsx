@@ -13,6 +13,13 @@ import {
   clearApiKey
 } from '../api'
 
+const PROVIDER_OPTIONS = [
+  { value: 'tmdb', label: 'TMDB' },
+  { value: 'tvdb', label: 'TVDB' },
+  { value: 'omdb', label: 'OMDb' },
+  { value: 'anilist', label: 'AniList' }
+]
+
 function SettingsPage({ onApiKeyCleared }) {
   const [settings, setSettings] = useState(null)
   const [keyStatus, setKeyStatus] = useState(null)
@@ -317,6 +324,42 @@ function SettingsPage({ onApiKeyCleared }) {
                   />
                   <p className="text-slate-500 text-xs mt-1">
                     How long to cache TMDB metadata before refreshing (default: 30 days)
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    Enabled Search Providers
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {PROVIDER_OPTIONS.map((option) => {
+                      const enabled = (settings.enabled_providers || []).includes(option.value)
+                      return (
+                        <label
+                          key={option.value}
+                          htmlFor={`enabled-provider-${option.value}`}
+                          className="flex items-center gap-2 text-slate-300"
+                        >
+                          <input
+                            id={`enabled-provider-${option.value}`}
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={(e) => {
+                              const current = settings.enabled_providers || []
+                              const next = e.target.checked
+                                ? [...current, option.value]
+                                : current.filter((provider) => provider !== option.value)
+                              setSettings({ ...settings, enabled_providers: next })
+                            }}
+                            className="w-4 h-4 text-emerald-500 bg-slate-900 border-slate-700 rounded"
+                          />
+                          {option.label}
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <p className="text-slate-500 text-xs mt-1">
+                    Providers included when searching with All providers.
                   </p>
                 </div>
 
