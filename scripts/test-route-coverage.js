@@ -15,6 +15,7 @@ const backendFiles = {
   sources: read(`${backendDir}sources.py`),
   matches: read(`${backendDir}matches.py`),
   settings: read(`${backendDir}settings.py`),
+  import: read(`${backendDir}import.py`),
 }
 const routerInit = read(`${backendDir}__init__.py`)
 
@@ -24,6 +25,7 @@ const HELPERS = [
   'listSources', 'getSource', 'createSource', 'updateSource', 'deleteSource',
   'searchMatches', 'listMatches', 'getSourceItems', 'createMatch', 'deleteMatch',
   'unmatchByFolder', 'getSettings', 'updateSettings', 'cleanupCache',
+  'startBulkImport', 'getBulkImportStatus',
 ]
 for (const name of HELPERS) {
   assert.ok(
@@ -42,6 +44,7 @@ assert.equal(prefixes.auth, '/auth')
 assert.equal(prefixes.sources, '/sources')
 assert.equal(prefixes.matches, '/matches')
 assert.equal(prefixes.settings, '/settings')
+assert.equal(prefixes.import, '/import')
 
 const parseDecorators = (source) => {
   const out = []
@@ -180,6 +183,8 @@ const callExpectations = [
     body: { model: 'SettingsUpdate', fields: ['tmdb_api_key', 'cache_ttl_days', 'image_cache_enabled'] },
   },
   { helper: 'cleanupCache', args: [], method: 'POST', path: '/settings/cache/cleanup', file: 'settings', decorator: '/cache/cleanup', query: [], body: null },
+  { helper: 'startBulkImport', args: [], method: 'POST', path: '/import/start', file: 'import', decorator: '/start', query: [], body: null },
+  { helper: 'getBulkImportStatus', args: [], method: 'GET', path: '/import/status', file: 'import', decorator: '/status', query: [], body: null },
 ]
 
 for (const exp of callExpectations) {

@@ -4,6 +4,38 @@
 
 ---
 
+## Session 15 — Bulk metadata import (pre-cache entire library) (2026-11-29)
+
+**Goal:** Add authenticated asynchronous bulk import endpoints, a shared source scan helper, a guarded background job with observable per-item counters, and a Settings UI trigger/progress display. Backend + frontend source change; no image build was needed (assets/backend source injected into the existing container).
+
+**Implementation:**
+- [x] `code/backend/app/api/v1/import.py` (new): `POST /import/start` (202, job id + running state, optional provider deps, `BackgroundTasks`) and `GET /import/status` (state/running/phase/total/cached/skipped/failed/started_at/finished_at/last_error), both API-key authenticated. All four optional provider resolvers degrade a 503 to `None`.
+- [x] `code/backend/app/services/import_service.py` (new): `Setting` rows `bulk_import_running` / `bulk_import_status` with check-and-set guard, 409 on concurrent start, `try/finally` flag clear, own `async_session_maker()` sessions, `Semaphore(4)`, status committed per item, all sources enumerated through the shared scan with `all`/`all`, matched items use `ManualMatch` identity, unmatched items use exact normalized title + year agreement via `metadata_api.search_media(..., provider="all")`, fresh cache hits skipped, `get_details`/`get_images`/`set_cached_metadata` reuse the existing metadata path, per-item failures counted and skipped onward.
+- [x] `code/backend/app/api/v1/sources.py`: extracted `scan_source_items()` helper; `GET /sources/{id}/items` calls it unchanged (media_type/filter behavior intact) and the import service calls it for every source.
+- [x] `code/backend/app/api/v1/__init__.py`: `importlib.import_module("app.api.v1.import")` (keyword-safe) with prefix `/import`.
+- [x] Frontend: `startBulkImport`/`getBulkImportStatus` helpers, Settings page "Bulk Metadata Import" card with Start button, disabled while running, 2-second status polling and progress/error display.
+- [x] Tests/scripts: `test_runtime_import.py` (7 tests: matched + unmatched, cache hit skip, second-run skip-all, 409 guard, no-confident-match, provider 503 degradation, per-item failure then later success, scan/filter parity), route-coverage expectations, targeted Settings test.
+
+**Verification (all green):**
+- [x] `mkdir -p /var/tmp/looparr-build/metadatarr` → `df -h` showed 177G available; all caches/artifacts stayed under `/var/tmp/looparr-build/metadatarr`.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import.py -v` → 7 passed; `... python3 -m pytest code/backend/tests -v` → 210 passed.
+- [x] `node scripts/test-route-coverage.js` → `route coverage tests passed (21 helpers, 20 live calls)`; `node scripts/test-plan-links.js` → passed; `node scripts/test-workflow.js` → passed.
+- [x] `npm --prefix code/frontend test -- settings.test.jsx` → 16 passed; `npm --prefix code/frontend test` → 27 passed; `PYTHONPYCACHEPREFIX=... npm test` (full root chain) → node suites + 210 backend + 7 runtime + 27 frontend passed, exit 0.
+- [x] Image-build queue `http://100.109.231.108:3000/api/builds` unreachable (`curl` connect refused / HTTP 000) from this host; no image build was required — frontend dist and backend source were injected into the running container.
+
+**Production gate (exact commands/results):**
+- [x] `cd code/frontend && npm run build` → `vite: Operation not permitted` (sshfs `.bin` symlink); documented workaround `node node_modules/vite/bin/vite.js build` → `vite v5.4.21`, 1451 modules, `dist/index.html`, `dist/assets/index-C_yr_man.js` (199.42 kB), `dist/assets/index-DfOEoy9M.css` (16.79 kB), `dist/favicon.svg`.
+- [x] `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` → 225280 bytes; `scp .../metadatarr-dist.tar pi-docker:/tmp/metadatarr-dist.tar`; inspected `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` (Docker Engine archive PUT to `/var/www/html`, nginx reload; no raw compose); `node .../inject-metadatarr-dist.js` → container found running, tar read, target cleaned, HTTP 200, nginx reloaded.
+- [x] Backend source deployed to the running container with plain Docker (no compose build/up): tar of `code/backend/app` (excluding `__pycache__`) copied to `metadatarr:/app`, extracted, stale pycache cleared, `docker restart metadatarr`.
+- [x] `docker inspect --format "status={{.State.Status}} running={{.State.Running}} health={{.State.Health.Status}}" metadatarr` → `status=running running=true health=healthy`.
+- [x] Served sha256 via `docker exec metadatarr ... curl http://127.0.0.1:5253/...` == local `code/frontend/dist`: `index.html` `fda34b70…cc1`, `favicon.svg` `7d2d36a9…da8e8`, `assets/index-C_yr_man.js` `25ab1ebc…ab6`, `assets/index-DfOEoy9M.css` `b6d44b86…98f`; served HTML references `/favicon.svg`, `/assets/index-C_yr_man.js`, `/assets/index-DfOEoy9M.css`.
+- [x] `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5253/api/v1/auth/keys/status` (inside container, through nginx) → 401 (route reachable); `/api/v1/import/status` unauthenticated → 401; `/api/v1/openapi.json` lists `/v1/import/start` and `/v1/import/status`. No credentials printed or stored.
+- [x] `plan.md` bulk-import line ticked only after the gate passed; no other plan line changed.
+
+**Next:** background cache refresh for frequently-accessed entries.
+
+---
+
 ## Session 14 — Provider API key encryption at rest (2026-11-29)
 
 **Goal:** Encrypt `tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, and `anilist_api_key` in the `Setting` table, keep `GET /settings` masked, and decrypt transparently in provider factories. Backend-only source change; no Docker build run locally.

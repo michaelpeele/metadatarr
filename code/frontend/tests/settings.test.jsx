@@ -12,10 +12,26 @@ const patchBody = () => {
   return call ? JSON.parse(call[1].body) : null
 }
 
-const installRoutes = () => {
+const installRoutes = (importStatuses = []) => {
+  const queuedStatuses = [...importStatuses]
   global.fetch.mockImplementation(async (input, init = {}) => {
     const pathname = pathOf(input)
     const method = init.method || 'GET'
+
+    if (pathname === '/api/v1/import/status' && method === 'GET') {
+      return globalThis.jsonResponse(queuedStatuses.shift() || {
+        job_id: null, state: 'idle', running: false, phase: 'idle',
+        total: 0, cached: 0, skipped: 0, failed: 0,
+        started_at: null, finished_at: null, last_error: null,
+      })
+    }
+    if (pathname === '/api/v1/import/start' && method === 'POST') {
+      return globalThis.jsonResponse({
+        job_id: 'job-1', state: 'running', running: true, phase: 'starting',
+        total: 0, cached: 0, skipped: 0, failed: 0,
+        started_at: '2026-01-01T00:00:00Z', finished_at: null, last_error: null,
+      }, 202)
+    }
 
     if (pathname === '/api/v1/settings' && method === 'GET') {
       return globalThis.jsonResponse({
@@ -112,6 +128,32 @@ describe('settings page', () => {
     expect(
       await screen.findByText('Cleaned up 7 expired cache entries'),
     ).toBeTruthy()
+  })
+
+  it('starts bulk import, disables the button while running, and polls progress', async () => {
+    installRoutes([
+      { job_id: null, state: 'idle', running: false, phase: 'idle', total: 0, cached: 0, skipped: 0, failed: 0, started_at: null, finished_at: null, last_error: null },
+      { job_id: 'job-1', state: 'running', running: true, phase: 'importing', total: 4, cached: 2, skipped: 1, failed: 1, started_at: '2026-01-01T00:00:00Z', finished_at: null, last_error: 'detail failed' },
+      { job_id: 'job-1', state: 'completed', running: false, phase: 'complete', total: 4, cached: 3, skipped: 1, failed: 0, started_at: '2026-01-01T00:00:00Z', finished_at: '2026-01-01T00:01:00Z', last_error: null },
+    ])
+    render(<SettingsPage onApiKeyCleared={vi.fn()} />)
+
+    expect(await screen.findByText('Bulk Metadata Import')).toBeTruthy()
+    const startButton = screen.getByRole('button', { name: /Start Bulk Import/ })
+    fireEvent.click(startButton)
+
+    expect(await screen.findByText('Running')).toBeTruthy()
+    await waitFor(() => expect(startButton.disabled).toBe(true))
+    expect(
+      global.fetch.mock.calls.some(
+        ([input, init]) => pathOf(input) === '/api/v1/import/start' && init?.method === 'POST',
+      ),
+    ).toBe(true)
+
+    expect(await screen.findByText(/Total: 4 · Cached: 2 · Skipped: 1 · Failed: 1/, {}, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText(/Last error: detail failed/, {}, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText('completed', {}, { timeout: 6000 })).toBeTruthy()
+    await waitFor(() => expect(startButton.disabled).toBe(false))
   })
 
   it('exposes key generation, rotation, and revocation without leaking the new key', async () => {

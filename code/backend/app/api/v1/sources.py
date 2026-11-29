@@ -153,6 +153,120 @@ def _parse_year_from_name(name: str) -> Optional[int]:
     return None
 
 
+async def scan_source_items(
+    source_id: int,
+    media_type: str = "all",
+    filter: str = "all",
+    db: Optional[AsyncSession] = None,
+) -> SourceItemsResponse:
+    """Scan one source and cross-reference its folders with manual matches.
+
+    Shared by ``GET /sources/{id}/items`` and the bulk import service so both
+    enumerate the library with exactly the same rules.
+    """
+    owns_session = db is None
+    if owns_session:
+        from app.core.database import async_session_maker
+
+        db = async_session_maker()
+
+    try:
+        result = await db.execute(
+            select(RegisteredSource).where(RegisteredSource.id == source_id)
+        )
+        source = result.scalar_one_or_none()
+        if not source:
+            raise HTTPException(status_code=404, detail="Source not found")
+    
+        base_path = FilePath(source.base_path)
+    
+        # Scan filesystem
+        disk_items: List[SourceItem] = []
+        if base_path.exists() and base_path.is_dir():
+            try:
+                entries = sorted(os.listdir(str(base_path)))
+            except PermissionError:
+                entries = []
+        
+            for entry in entries:
+                entry_path = base_path / entry
+                # Only include directories (skip files like .DS_Store)
+                if entry_path.is_dir() and not entry.startswith('.'):
+                    year = _parse_year_from_name(entry)
+                    disk_items.append(SourceItem(
+                        id=entry,
+                        title=entry,
+                        folder_path=entry,
+                        year=year,
+                        matched=False,
+                    ))
+    
+        # Get all matches for this source
+        match_result = await db.execute(
+            select(ManualMatch).where(ManualMatch.source_id == source_id)
+        )
+        matches = match_result.scalars().all()
+    
+        # Build lookup by folder path
+        match_by_folder = {}
+        for m in matches:
+            # Normalize: use the last component of the path as folder key
+            folder_key = m.local_folder_path.rstrip('/').split('/')[-1]
+            match_by_folder[folder_key] = m
+    
+        # Cross-reference disk items with matches
+        for item in disk_items:
+            if item.id in match_by_folder:
+                m = match_by_folder[item.id]
+                item.matched = True
+                item.match_id = m.id
+                item.tmdb_id = m.tmdb_id
+                item.media_type = m.media_type
+                # Remove the matched entry from lookup so we can add unmatched DB-only entries
+                del match_by_folder[item.id]
+    
+        # Add any matches that don't have a corresponding disk item (stale / remote-only)
+        for folder_key, m in match_by_folder.items():
+            disk_items.append(SourceItem(
+                id=folder_key,
+                title=m.local_title,
+                folder_path=m.local_folder_path,
+                year=m.local_year,
+                matched=True,
+                match_id=m.id,
+                tmdb_id=m.tmdb_id,
+                media_type=m.media_type,
+            ))
+    
+        # Apply media_type filter
+        if media_type != 'all':
+            disk_items = [
+                i for i in disk_items
+                if (i.media_type == media_type or i.media_type is None)
+            ]
+    
+        # Apply match filter
+        if filter == 'matched':
+            disk_items = [i for i in disk_items if i.matched]
+        elif filter == 'unmatched':
+            disk_items = [i for i in disk_items if not i.matched]
+    
+        matched_count = sum(1 for i in disk_items if i.matched)
+        unmatched_count = sum(1 for i in disk_items if not i.matched)
+    
+        return SourceItemsResponse(
+            source_id=source_id,
+            source_name=source.name,
+            total_items=len(disk_items),
+            matched_count=matched_count,
+            unmatched_count=unmatched_count,
+            items=disk_items,
+        )
+    finally:
+        if owns_session:
+            await db.close()
+
+
 @router.get("/{source_id}/items", response_model=SourceItemsResponse)
 async def list_source_items(
     source_id: int,
@@ -161,107 +275,9 @@ async def list_source_items(
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
-    """
-    Scan a source's filesystem and return media items with match status.
-    
-    Scans the source's base_path for subdirectories (each = one media item).
-    Returns items with their match information from the ManualMatch table.
-    
-    Filter options:
-    - all: return everything
-    - matched: only items that have a match
-    - unmatched: only items without a match
-    """
-    result = await db.execute(
-        select(RegisteredSource).where(RegisteredSource.id == source_id)
-    )
-    source = result.scalar_one_or_none()
-    if not source:
-        raise HTTPException(status_code=404, detail="Source not found")
-    
-    base_path = FilePath(source.base_path)
-    
-    # Scan filesystem
-    disk_items: List[SourceItem] = []
-    if base_path.exists() and base_path.is_dir():
-        try:
-            entries = sorted(os.listdir(str(base_path)))
-        except PermissionError:
-            entries = []
-        
-        for entry in entries:
-            entry_path = base_path / entry
-            # Only include directories (skip files like .DS_Store)
-            if entry_path.is_dir() and not entry.startswith('.'):
-                year = _parse_year_from_name(entry)
-                disk_items.append(SourceItem(
-                    id=entry,
-                    title=entry,
-                    folder_path=entry,
-                    year=year,
-                    matched=False,
-                ))
-    
-    # Get all matches for this source
-    match_result = await db.execute(
-        select(ManualMatch).where(ManualMatch.source_id == source_id)
-    )
-    matches = match_result.scalars().all()
-    
-    # Build lookup by folder path
-    match_by_folder = {}
-    for m in matches:
-        # Normalize: use the last component of the path as folder key
-        folder_key = m.local_folder_path.rstrip('/').split('/')[-1]
-        match_by_folder[folder_key] = m
-    
-    # Cross-reference disk items with matches
-    for item in disk_items:
-        if item.id in match_by_folder:
-            m = match_by_folder[item.id]
-            item.matched = True
-            item.match_id = m.id
-            item.tmdb_id = m.tmdb_id
-            item.media_type = m.media_type
-            # Remove the matched entry from lookup so we can add unmatched DB-only entries
-            del match_by_folder[item.id]
-    
-    # Add any matches that don't have a corresponding disk item (stale / remote-only)
-    for folder_key, m in match_by_folder.items():
-        disk_items.append(SourceItem(
-            id=folder_key,
-            title=m.local_title,
-            folder_path=m.local_folder_path,
-            year=m.local_year,
-            matched=True,
-            match_id=m.id,
-            tmdb_id=m.tmdb_id,
-            media_type=m.media_type,
-        ))
-    
-    # Apply media_type filter
-    if media_type != 'all':
-        disk_items = [
-            i for i in disk_items
-            if (i.media_type == media_type or i.media_type is None)
-        ]
-    
-    # Apply match filter
-    if filter == 'matched':
-        disk_items = [i for i in disk_items if i.matched]
-    elif filter == 'unmatched':
-        disk_items = [i for i in disk_items if not i.matched]
-    
-    matched_count = sum(1 for i in disk_items if i.matched)
-    unmatched_count = sum(1 for i in disk_items if not i.matched)
-    
-    return SourceItemsResponse(
-        source_id=source_id,
-        source_name=source.name,
-        total_items=len(disk_items),
-        matched_count=matched_count,
-        unmatched_count=unmatched_count,
-        items=disk_items,
+    """Scan a source's filesystem and return media items with match status."""
+    return await scan_source_items(
+        source_id, media_type=media_type, filter=filter, db=db
     )
 
 

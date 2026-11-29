@@ -141,3 +141,7 @@ export const selectPlexServer = (serverId) => apiFetch('/plex/servers/select', {
 })
 export const startPlexOAuth = () => apiFetch('/plex/oauth/start', { method: 'POST' })
 export const pollPlexOAuth = (pinId) => apiFetch(`/plex/oauth/poll/${pinId}`)
+
+// Bulk metadata import endpoints
+export const startBulkImport = () => apiFetch('/import/start', { method: 'POST' })
+export const getBulkImportStatus = () => apiFetch('/import/status')

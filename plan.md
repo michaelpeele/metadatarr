@@ -141,7 +141,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add AniList provider adapter (anime).
 - [x] [sprint:roadmap-reconciliation] Add multi-provider search (query all enabled providers, merge).
 - [x] [sprint:roadmap-reconciliation] Add provider API key encryption at rest.
-- [ ] [sprint:roadmap-reconciliation] Add bulk metadata import (pre-cache entire library).
+- [x] [sprint:roadmap-reconciliation] Add bulk metadata import (pre-cache entire library).
 - [ ] [sprint:roadmap-reconciliation] Add background cache refresh for frequently-accessed entries.
 - [ ] [sprint:roadmap-reconciliation] Add request log retention / rotation.
 - [ ] [sprint:roadmap-reconciliation] Add CORS lockdown (explicit allowed origins).

@@ -10,7 +10,9 @@ import {
   revokeApiKey,
   createApiKey,
   setApiKey as saveApiKey,
-  clearApiKey
+  clearApiKey,
+  startBulkImport,
+  getBulkImportStatus
 } from '../api'
 
 const PROVIDER_OPTIONS = [
@@ -29,11 +31,20 @@ function SettingsPage({ onApiKeyCleared }) {
   const [generatingKey, setGeneratingKey] = useState(false)
   const [newKey, setNewKey] = useState(null)
   const [message, setMessage] = useState(null)
+  const [bulkImport, setBulkImport] = useState(null)
+  const [bulkStarting, setBulkStarting] = useState(false)
 
   useEffect(() => {
     loadSettings()
     loadKeyStatus()
+    refreshBulkImportStatus()
   }, [])
+
+  useEffect(() => {
+    if (!bulkImport?.running) return undefined
+    const timer = setInterval(refreshBulkImportStatus, 2000)
+    return () => clearInterval(timer)
+  }, [bulkImport?.running])
 
   const loadSettings = async () => {
     try {
@@ -52,6 +63,29 @@ function SettingsPage({ onApiKeyCleared }) {
       setKeyStatus(data)
     } catch (err) {
       console.error('Failed to load key status:', err)
+    }
+  }
+
+  const refreshBulkImportStatus = async () => {
+    try {
+      setBulkImport(await getBulkImportStatus())
+    } catch (err) {
+      console.error('Failed to load bulk import status:', err)
+    }
+  }
+
+  const handleStartBulkImport = async () => {
+    setBulkStarting(true)
+    try {
+      const result = await startBulkImport()
+      setBulkImport(result)
+      setMessage({ type: 'success', text: 'Bulk metadata import started' })
+    } catch (err) {
+      console.error('Failed to start bulk import:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to start bulk import' })
+      refreshBulkImportStatus()
+    } finally {
+      setBulkStarting(false)
     }
   }
 
@@ -377,6 +411,42 @@ function SettingsPage({ onApiKeyCleared }) {
 
         {/* Plex Linking */}
         <PlexSettings />
+
+        {/* Bulk Metadata Import */}
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Database className="w-5 h-5 text-emerald-400" />
+            <h3 className="text-lg font-semibold text-slate-100">Bulk Metadata Import</h3>
+          </div>
+
+          <p className="text-slate-400 text-sm mb-4">
+            Pre-cache metadata and images for every item in all registered sources. The import runs in the background.
+          </p>
+
+          <button
+            onClick={handleStartBulkImport}
+            disabled={bulkStarting || Boolean(bulkImport?.running)}
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-lg font-medium transition-colors"
+          >
+            <Database className={`w-4 h-4 ${bulkImport?.running ? 'animate-spin' : ''}`} />
+            {bulkStarting ? 'Starting...' : 'Start Bulk Import'}
+          </button>
+
+          {bulkImport && (
+            <div className="mt-4 p-4 bg-slate-900 rounded-lg" aria-live="polite">
+              <p className="text-slate-300 text-sm">
+                Status: <span className="text-emerald-400">{bulkImport.running ? 'Running' : (bulkImport.state || 'Idle')}</span>
+                {bulkImport.phase && <span className="text-slate-400"> · {bulkImport.phase}</span>}
+              </p>
+              <p className="text-slate-400 text-xs mt-2">
+                Total: {bulkImport.total} · Cached: {bulkImport.cached} · Skipped: {bulkImport.skipped} · Failed: {bulkImport.failed}
+              </p>
+              {bulkImport.last_error && (
+                <p className="text-red-400 text-xs mt-2">Last error: {bulkImport.last_error}</p>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Cache Management */}
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
