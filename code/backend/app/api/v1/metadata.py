@@ -11,7 +11,13 @@ from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.models import ManualMatch, RegisteredSource, CachedMetadata, Setting
 from app.services.metadata import CacheService
-from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider, OMDBProvider
+from app.services.providers import (
+    BaseProvider,
+    TMDBProvider,
+    TVDBProvider,
+    OMDBProvider,
+    AniListProvider,
+)
 from app.core.config import settings
 
 router = APIRouter()
@@ -107,6 +113,18 @@ async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
         raise HTTPException(status_code=503, detail="OMDb API key not configured")
     return OMDBProvider(api_key)
 
+async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListProvider:
+    """Get AniList provider; the token is optional and never required."""
+    api_key = settings.ANILIST_API_KEY
+    if not api_key:
+        result = await db.execute(
+            select(Setting).where(Setting.key == "anilist_api_key")
+        )
+        setting = result.scalar_one_or_none()
+        if setting:
+            api_key = setting.value or None
+    return AniListProvider(api_key)
+
 async def get_cache_service(db: AsyncSession = Depends(get_db)) -> CacheService:
     return CacheService(db)
 
@@ -150,11 +168,21 @@ async def _optional_omdb(
             return None
         raise
 
+async def _optional_anilist(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[AniListProvider]:
+    """Resolve the stubbed or real AniList provider (never 503; token optional)."""
+    override = request.app.dependency_overrides.get(get_anilist_provider)
+    if override is not None:
+        return await override()
+    return await get_anilist_provider(db)
+
 async def get_provider(
     provider: str,
     tmdb: Optional[TMDBProvider],
     tvdb: Optional[TVDBProvider],
     omdb: Optional[OMDBProvider],
+    anilist: Optional[AniListProvider],
 ) -> BaseProvider:
     """Resolve the requested provider; TMDB stays the default."""
     if provider == "tvdb":
@@ -165,6 +193,10 @@ async def get_provider(
         if omdb is None:
             raise HTTPException(status_code=503, detail="OMDb API key not configured")
         return omdb
+    if provider == "anilist":
+        if anilist is None:
+            raise HTTPException(status_code=503, detail="AniList provider not available")
+        return anilist
     if tmdb is None:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
     return tmdb
@@ -175,13 +207,14 @@ async def search_media(
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
     page: int = Query(1, ge=1),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
+    anilist: Optional[AniListProvider] = Depends(_optional_anilist),
 ):
     """Search the selected provider for movies or TV shows."""
-    provider_service = await get_provider(provider, tmdb, tvdb, omdb)
+    provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     label = provider.upper()
     try:
         results = await provider_service.search(q, media_type, year)
@@ -216,16 +249,17 @@ async def get_media_metadata(
     tmdb_id: int,
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     source_id: Optional[int] = Query(None),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     db: AsyncSession = Depends(get_db),
     cache: CacheService = Depends(get_cache_service),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
+    anilist: Optional[AniListProvider] = Depends(_optional_anilist),
     current_key: str = Depends(get_current_api_key)
 ):
     """Get detailed metadata for a movie/TV show, respecting manual matches."""
-    provider_service = await get_provider(provider, tmdb, tvdb, omdb)
+    provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     identity = provider
     label = identity.upper()
     manual_match = None
@@ -271,15 +305,16 @@ async def get_media_metadata(
 async def get_media_images(
     tmdb_id: int,
     media_type: str = Query(..., pattern="^(movie|tv)$"),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     cache: CacheService = Depends(get_cache_service),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
+    anilist: Optional[AniListProvider] = Depends(_optional_anilist),
     current_key: str = Depends(get_current_api_key)
 ):
     """Get all images for a movie/TV show from the selected provider."""
-    provider_service = await get_provider(provider, tmdb, tvdb, omdb)
+    provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     identity = provider
     label = identity.upper()
 

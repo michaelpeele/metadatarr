@@ -4,6 +4,33 @@
 
 ---
 
+## Session 13 — AniList provider adapter (anime) (2026-11-29)
+
+**Goal:** Deliver the AniList provider adapter for MetaDatarr behind the existing `BaseProvider` contract, returning TMDB-shaped search/detail/image records, wired into config, settings, API dispatch, and cache identity. TMDB stays the default and behaviorally unchanged; TVDB and OMDb stay as delivered. No `docker build`/`docker compose build` required (backend-only).
+
+**Implementation:**
+- [x] Added `code/backend/app/services/providers/anilist.py` with `AniListProvider(BaseProvider)` (`provider="anilist"`, `ANILIST_BASE_URL="https://graphql.anilist.co"`, `httpx.AsyncClient(timeout=30.0)`, `close()`), plus TVDB/OMDb-style module helpers (`_first`, `_as_int`, `_as_float`, `_as_text`, `_strip_html`, `_media_type`, `_year_of`, `_date_from_start`, `_cover`, `_backdrop`, `_title`, `_original_title`, `_vote_average`) and the search/`Media(id:)` GraphQL documents.
+- [x] All requests are HTTP POST with JSON `{"query", "variables"}`; search uses `type: ANIME`; details/images query a single `Media(id: $id)`. The access token is OPTIONAL: when set, `Authorization: Bearer <token>` is sent; when unset, no auth header is sent (no 503 path).
+- [x] GraphQL `errors` (HTTP 200) degrade to `[]` (search), defaults (details), and empty artwork (images); HTTP 429/5xx propagate via `raise_for_status()` as `httpx.HTTPStatusError`. The header-only token never appears in `str(exc)`.
+- [x] Normalization matches the TMDB shape: `format` maps `MOVIE` → movie and everything else → tv; `year` filters on `startDate.year` (fallback `seasonYear`); movie → `release_date`, tv → `first_air_date`; poster = `coverImage.extraLarge||large`, backdrop = `bannerImage`; `vote_average = averageScore/10`, `vote_count = popularity`, `genre_ids = []`; details carry genres/runtime/episodes/status/homepage/studios/countryOfOrigin/`external_ids` (`ANILIST`, plus `MAL` when `idMal`), with `credits/videos/keywords` empty; `get_details` sets `details["images"] = await self.get_images(...)`; images reuse the single Media query (poster always, banner only when present).
+- [x] Added `ANILIST_API_KEY` config, `get_anilist_provider` in both routers (env first, then `anilist_api_key` Setting row, always returns `AniListProvider`, no 503), `_optional_anilist`, and an `anilist` branch in `get_provider`; `provider` pattern widened to `^(tmdb|tvdb|omdb|anilist)$` on metadata search/detail/images and matches search. TMDB remains the default.
+- [x] Settings: `anilist_api_key` added to `SettingsResponse`/`SettingsUpdate`, masked read (stored row, else `app_settings.ANILIST_API_KEY`), and PATCH upsert under `Setting(key="anilist_api_key")`.
+- [x] Added `StubAniListProvider` + `stub_anilist` fixture and `tests/test_anilist_provider.py` covering contract/identity, GraphQL POST + variables, movie/tv format mapping + year filtering, GraphQL errors → `[]`, sparse media, details/images normalization (movie + tv) with `file_path` URLs, token present → Bearer, token absent → no auth header, HTTP 429 → `httpx.HTTPStatusError` without token in `str(exc)`, API search/detail/images via stubs, cache isolation (tmdb vs anilist), settings masking, default provider stays tmdb, and `provider=anilist` works with no configured key — all offline with `httpx.MockTransport` and the temp SQLite fixtures.
+- [x] Status docs: plan doc updated (AniList delivered, identity `tmdb`/`tvdb`/`omdb`/`anilist`, AniList requirement bullet, file map, acceptance lines); `ROADMAP.md` Phase 2 AniList item ticked; `plan.md:141` ticked (no other line changed).
+
+**Verification (all green):**
+- [x] `df -h /var/tmp` checked first (423G available) and the cache dir created; all caches/artifacts stayed under `/var/tmp/looparr-build/metadatarr`.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache PYTHONPATH=code/backend python3 -m pytest code/backend/tests/test_anilist_provider.py code/backend/tests/test_omdb_provider.py code/backend/tests/test_tvdb_provider.py code/backend/tests/test_runtime_metadata.py code/backend/tests/test_runtime_matches.py code/backend/tests/test_runtime_settings.py -q` → 78 passed (18 AniList).
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache PYTHONPATH=code/backend python3 -m pytest code/backend/tests -q` → 179 passed.
+- [x] `PYTHONPATH=code/backend python3 -c "import app.main"` → import ok.
+- [x] `npm test` (repo root) → node scripts + backend pytest + runtime pytest + frontend Vitest pass.
+- [x] `node scripts/test-plan-links.js` → exit 0 after the doc edits.
+- [x] Re-read the new tests: every AniList call goes through `MockTransport`, no real token literal, no frontend file touched; `git status --porcelain` shows only the scoped files plus pre-existing unrelated changes.
+
+**Result:** AniList adapter delivered and verified; no merge/encryption/UI work included. `plan.md` AniList task ticked.
+
+---
+
 ## Session 12 — Plan coverage for no ports published to host (metadatarr, internal only) (2026-11-29)
 
 **Goal:** Record the `metadatarr` service's lack of host port publications as an explicit, linked plan (sprint:roadmap-reconciliation). Documentation-only; no source, compose, config, dependency, build, image, or container state modified. Scope stays on `metadatarr` — the tailscale sidecar's `"${WEB_PORT:-5253}:80"` and `"5443:443"` host mappings are recorded as a service-scoped tension, not denied.

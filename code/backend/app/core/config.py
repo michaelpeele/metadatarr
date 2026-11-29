@@ -23,6 +23,9 @@ class Settings(BaseSettings):
 
     # OMDb
     OMDB_API_KEY: Optional[str] = None
+
+    # AniList (optional token; public GraphQL needs no auth)
+    ANILIST_API_KEY: Optional[str] = None
     
     model_config = SettingsConfigDict(
         env_file=".env",

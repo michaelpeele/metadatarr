@@ -11,7 +11,13 @@ from app.core.database import get_db, async_session_maker
 from app.core.security import get_current_api_key
 from app.models import ManualMatch, RegisteredSource, Setting
 from app.services.metadata import CacheService
-from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider, OMDBProvider
+from app.services.providers import (
+    BaseProvider,
+    TMDBProvider,
+    TVDBProvider,
+    OMDBProvider,
+    AniListProvider,
+)
 from app.services.plex import PlexService
 from app.core.config import settings
 
@@ -106,6 +112,18 @@ async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
         raise HTTPException(status_code=503, detail="OMDb API key not configured")
     return OMDBProvider(api_key)
 
+async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListProvider:
+    """Get AniList provider; the token is optional and never required."""
+    api_key = settings.ANILIST_API_KEY
+    if not api_key:
+        result = await db.execute(
+            select(Setting).where(Setting.key == "anilist_api_key")
+        )
+        setting = result.scalar_one_or_none()
+        if setting:
+            api_key = setting.value or None
+    return AniListProvider(api_key)
+
 async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
     """Resolve the stubbed or real TMDB provider without failing the other provider."""
     override = request.app.dependency_overrides.get(get_tmdb_provider)
@@ -146,11 +164,21 @@ async def _optional_omdb(
             return None
         raise
 
+async def _optional_anilist(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[AniListProvider]:
+    """Resolve the stubbed or real AniList provider (never 503; token optional)."""
+    override = request.app.dependency_overrides.get(get_anilist_provider)
+    if override is not None:
+        return await override()
+    return await get_anilist_provider(db)
+
 async def get_provider(
     provider: str,
     tmdb: Optional[TMDBProvider],
     tvdb: Optional[TVDBProvider],
     omdb: Optional[OMDBProvider],
+    anilist: Optional[AniListProvider],
 ) -> BaseProvider:
     """Resolve the requested provider; TMDB stays the default."""
     if provider == "tvdb":
@@ -161,6 +189,10 @@ async def get_provider(
         if omdb is None:
             raise HTTPException(status_code=503, detail="OMDb API key not configured")
         return omdb
+    if provider == "anilist":
+        if anilist is None:
+            raise HTTPException(status_code=503, detail="AniList provider not available")
+        return anilist
     if tmdb is None:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
     return tmdb
@@ -170,14 +202,15 @@ async def search_match_candidates(
     q: str = Query(..., min_length=1),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
+    anilist: Optional[AniListProvider] = Depends(_optional_anilist),
     current_key: str = Depends(get_current_api_key)
 ):
     """Search the selected provider for match candidates (used by match modal)."""
-    provider_service = await get_provider(provider, tmdb, tvdb, omdb)
+    provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     label = provider.upper()
     try:
         results = await provider_service.search(q, media_type, year)
