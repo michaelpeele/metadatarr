@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # TVDB
     TVDB_API_KEY: Optional[str] = None
     TVDB_PIN: Optional[str] = None
+
+    # OMDb
+    OMDB_API_KEY: Optional[str] = None
     
     model_config = SettingsConfigDict(
         env_file=".env",

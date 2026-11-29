@@ -522,3 +522,29 @@ Current work follows root [plan.md](../plan.md):
 - [x] `df -h /var/tmp/looparr-build/metadatarr` checked before testing (178G available); all caches/artifacts redirected there. No Docker build or Docker daemon used.
 
 **Result:** TVDB adapter delivered and verified; no OMDb/AniList/merge/encryption/UI work included. `plan.md` TVDB task ticked.
+
+---
+
+## Session — OMDb provider adapter (2026-11-29)
+
+**Goal:** Deliver the OMDb provider adapter for MetaDatarr: normalize OMDb responses into the TMDB-shaped payloads the routers already consume, wire provider validation/dispatch, settings, and cache identity, and reconcile the status docs. TMDB stays the default and behaviorally unchanged; TVDB stays as delivered.
+
+**Implementation:**
+- [x] Added `code/backend/app/services/providers/omdb.py` with `OMDBProvider(BaseProvider)` (`provider="omdb"`, `OMDB_BASE_URL="https://www.omdbapi.com/"`, `httpx.AsyncClient(timeout=30.0)`, `close()`), plus TVDB-style module helpers (`_first`, `_as_int`, `_as_float`, `_as_text`, `_as_date`, `_poster_url`, `_normalize_imdb_id`, `_imdb_id_for`, `_genres_from_text`, `_parse_runtime`, `_parse_votes`, `_parse_rating`, `_year_matches`).
+- [x] OMDb auth is the `apikey` query param only: the key is never built into a URL string, logged, or echoed; HTTP errors raise `httpx.HTTPStatusError` with the `apikey` param stripped from the attached request so `str(exc)` stays key-free while the status code still reaches the routers' handlers.
+- [x] `Response == "False"` / missing / `Error` payloads degrade to `[]` (search), defaults (details), and empty artwork (images); the upstream `Error` text is ignored.
+- [x] Search/details/images normalize to the TMDB shape with `movie|tv` mapped to OMDb `movie|series`; artwork is posters-only with empty backdrops/logos; local year filtering drops single-year mismatches and keeps ranges/unparseable values.
+- [x] IMDb string IDs normalize deterministically to integers (`tt1234567` → `1234567`, SHA-256 fallback, never salted `hash()`), and `_imdb_id_for` rebuilds `tt<id>` so the `i=` lookup round-trips; cache rows key on the integer with provider identity `omdb`.
+- [x] Added `OMDB_API_KEY` config, `get_omdb_provider` in both routers (env first, then `omdb_api_key` Setting row, 503 `"OMDb API key not configured"` when unset), `_optional_omdb`, and an `omdb` branch in `get_provider`; `provider` pattern widened to `^(tmdb|tvdb|omdb)$` on metadata search/detail/images and matches search. TMDB remains the default.
+- [x] Settings: masked `omdb_api_key` read (stored row, else `app_settings.OMDB_API_KEY`) and PATCH upsert under `Setting(key="omdb_api_key")`.
+- [x] Added `StubOMDBProvider` + `stub_omdb` fixture and `tests/test_omdb_provider.py` covering contract/identity, request params, normalization, error payloads, year filtering, details/images, key-free 401, API dispatch via stubs, cache isolation, settings masking, default provider, and the 503 path — all offline with `httpx.MockTransport` and the temp SQLite fixtures.
+- [x] Status docs: plan doc updated (OMDb delivered, identity `tmdb`/`tvdb`/`omdb`, OMDb requirement bullet, file map, acceptance lines); `ROADMAP.md` Phase 2 OMDb item ticked; `plan.md:140` ticked (no other line changed).
+
+**Verification evidence:**
+- [x] `df -h /var/tmp/looparr-build/metadatarr` checked first (424G available) and the cache dir created; all caches/artifacts stayed under `/var/tmp/looparr-build/metadatarr`.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_omdb_provider.py code/backend/tests/test_runtime_metadata.py code/backend/tests/test_runtime_matches.py code/backend/tests/test_runtime_settings.py -q --disable-warnings` → 41 passed.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm test` → exit 0: node scripts green, backend pytest 161 passed, runtime pytest 111 passed, frontend vitest 25 passed (5 files).
+- [x] `node scripts/test-plan-links.js` → exit 0 after the doc edits.
+- [x] Re-read the new tests: every OMDb call goes through `MockTransport`, no real key literal, no frontend file touched; `git status --porcelain` shows only the scoped files plus the pre-existing unrelated changes.
+
+**Result:** OMDb adapter delivered and verified; no AniList/merge/encryption/UI work included. `plan.md` OMDb task ticked.

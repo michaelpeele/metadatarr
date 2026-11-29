@@ -43,7 +43,7 @@ Core proxy/cache with UI and auth.
 ## Phase 2 — Polish & Provider Extensibility
 
 - [x] TVDB provider adapter
-- [ ] OMDb provider adapter
+- [x] OMDb provider adapter
 - [ ] AniList provider adapter (anime)
 - [ ] Multi-provider search (query all enabled providers, merge)
 - [ ] Provider API key encryption at rest

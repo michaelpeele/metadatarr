@@ -137,7 +137,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for docker-compose.yml with arr_network. — see [PLAN-docker-compose-arr-network.md](.project_documents/PLAN-docker-compose-arr-network.md).
 - [x] [sprint:roadmap-reconciliation] Add explicit plan coverage for no ports published to host (internal only). — see [PLAN-no-ports-published-internal-only.md](.project_documents/PLAN-no-ports-published-internal-only.md).
 - [x] [sprint:roadmap-reconciliation] Add TVDB provider adapter.
-- [ ] [sprint:roadmap-reconciliation] Add OMDb provider adapter.
+- [x] [sprint:roadmap-reconciliation] Add OMDb provider adapter.
 - [ ] [sprint:roadmap-reconciliation] Add AniList provider adapter (anime).
 - [ ] [sprint:roadmap-reconciliation] Add multi-provider search (query all enabled providers, merge).
 - [ ] [sprint:roadmap-reconciliation] Add provider API key encryption at rest.

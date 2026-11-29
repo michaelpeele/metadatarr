@@ -11,7 +11,7 @@ from app.core.database import get_db, async_session_maker
 from app.core.security import get_current_api_key
 from app.models import ManualMatch, RegisteredSource, Setting
 from app.services.metadata import CacheService
-from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider
+from app.services.providers import BaseProvider, TMDBProvider, TVDBProvider, OMDBProvider
 from app.services.plex import PlexService
 from app.core.config import settings
 
@@ -92,6 +92,20 @@ async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
         raise HTTPException(status_code=503, detail="TVDB API key not configured")
     return TVDBProvider(api_key, settings.TVDB_PIN)
 
+async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
+    """Get OMDb provider, preferring env config and falling back to the stored key."""
+    api_key = settings.OMDB_API_KEY
+    if not api_key:
+        result = await db.execute(
+            select(Setting).where(Setting.key == "omdb_api_key")
+        )
+        setting = result.scalar_one_or_none()
+        if setting:
+            api_key = setting.value or None
+    if not api_key:
+        raise HTTPException(status_code=503, detail="OMDb API key not configured")
+    return OMDBProvider(api_key)
+
 async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
     """Resolve the stubbed or real TMDB provider without failing the other provider."""
     override = request.app.dependency_overrides.get(get_tmdb_provider)
@@ -118,16 +132,35 @@ async def _optional_tvdb(
             return None
         raise
 
+async def _optional_omdb(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[OMDBProvider]:
+    """Resolve the stubbed or real OMDb provider without failing other requests."""
+    override = request.app.dependency_overrides.get(get_omdb_provider)
+    if override is not None:
+        return await override()
+    try:
+        return await get_omdb_provider(db)
+    except HTTPException as exc:
+        if exc.status_code == 503 and exc.detail == "OMDb API key not configured":
+            return None
+        raise
+
 async def get_provider(
     provider: str,
     tmdb: Optional[TMDBProvider],
     tvdb: Optional[TVDBProvider],
+    omdb: Optional[OMDBProvider],
 ) -> BaseProvider:
     """Resolve the requested provider; TMDB stays the default."""
     if provider == "tvdb":
         if tvdb is None:
             raise HTTPException(status_code=503, detail="TVDB API key not configured")
         return tvdb
+    if provider == "omdb":
+        if omdb is None:
+            raise HTTPException(status_code=503, detail="OMDb API key not configured")
+        return omdb
     if tmdb is None:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
     return tmdb
@@ -137,13 +170,14 @@ async def search_match_candidates(
     q: str = Query(..., min_length=1),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
-    provider: str = Query("tmdb", pattern="^(tmdb|tvdb)$"),
+    provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb)$"),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
+    omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
     current_key: str = Depends(get_current_api_key)
 ):
     """Search the selected provider for match candidates (used by match modal)."""
-    provider_service = await get_provider(provider, tmdb, tvdb)
+    provider_service = await get_provider(provider, tmdb, tvdb, omdb)
     label = provider.upper()
     try:
         results = await provider_service.search(q, media_type, year)
