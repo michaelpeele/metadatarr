@@ -4,6 +4,64 @@
 
 ---
 
+## Session 16 — SQL injection audit (2026-11-30)
+
+**Goal:** Statically review every database query path for SQL-injection exposure, fix any genuine finding at its owning site, add focused runtime regression coverage, and tick only `[sprint:roadmap-reconciliation] Add SQL injection audit.` in `plan.md` after verification. Backend-only audit/test/documentation change; no image rebuild required.
+
+**Findings: none.** All 77 query-execution sites across `code/backend/app/**/*.py` are safe: every call uses SQLAlchemy Core/ORM (`select`, `delete`, `update`, mapped columns) with values bound as parameters. Negative scans found 0 `text()`/`exec_driver_sql`/`.raw(` calls, 0 SQL string literals, 0 SQL `%`/f-string/`.format()` construction, 0 `.like()`/`.ilike()`/`contains()` patterns, 0 dynamic column/table identifiers, and 0 request-controlled `order_by`/`group_by`. The six `order_by` sites all use static mapped-column expressions. Provider search strings terminate only in HTTP params or GraphQL variables (no SQL), so no owning module needed a fix and valid-request behavior is unchanged.
+
+**Static-audit classification table (one row per query site):**
+
+| Site | Classification — reason |
+|---|---|
+| `api/v1/matches.py:113,127,141` | SAFE — static `Setting.key` literals, bound |
+| `api/v1/matches.py:295–303` (`list_matches`, `execute(query)` at 303) | SAFE — conditional ORM `.where()` with bound `source_id` (bounded int) / `media_type` (`^(movie\|tv)$`); static `order_by(matched_at.desc())`; no identifiers from request |
+| `api/v1/matches.py:323,331` | SAFE — bound Pydantic-validated `source_id`/`media_type`/validated relative folder path |
+| `api/v1/matches.py:371,397` | SAFE — bound int path id and Core `delete()` with bound equality predicates |
+| `api/v1/sources.py:110` | SAFE — bound, validated source name |
+| `api/v1/sources.py:132` | SAFE — static `order_by(registered_at.desc())`, no filters |
+| `api/v1/sources.py:144,166,212,243,329` | SAFE — bound `source_id` (int path/helper arg); static `selectinload` |
+| `api/v1/sources.py:279–290,311–312` | SAFE — media_type/filter applied in Python over `disk_items` after regex allowlists, never in SQL |
+| `api/v1/sources.py:173–175` | SAFE — `setattr` keys come from declared Pydantic `SourceUpdate` fields, not request JSON keys; values bound at flush |
+| `api/v1/metadata.py:96,110,124` | SAFE — static `Setting.key` literals, bound |
+| `api/v1/metadata.py:208–274` (`search_media`) | SAFE — no DB query; `q` forwarded verbatim to provider HTTP search |
+| `api/v1/metadata.py:298` | SAFE — f-string is the *operand value* of an ORM `==` comparison (bound), with allowlisted `media_type` and bounded int id; never SQL text |
+| `api/v1/settings.py:110,115,120,125,130,135,196,208,220,232,245,257` | SAFE — static `Setting.key` literals; writes via bound ORM attributes / validated provider allowlist |
+| `api/v1/request_log.py:43,47,52` | SAFE — static aggregates; server-computed `since` datetime bound |
+| `api/v1/auth.py`, `api/v1/import.py`, `api/v1/cache_refresh.py`, `api/v1/plex.py`, `api/v1/images.py` | SAFE — no direct `execute()`; all queries delegated to the services classified below |
+| `services/auth.py:35,62,84` | SAFE — static Core `update`/`select` predicates and literal values; key material only hashed |
+| `services/metadata.py:36,49` | SAFE — static `cache_ttl_days` key; `days` written via ORM attribute |
+| `services/metadata.py:68,91,131` | SAFE — bound `media_type`/`tmdb_id`/`provider`/server-side expiry; static mapped columns |
+| `services/metadata.py:164,182` | SAFE — bound `image_path` (validated by `core/validation.py:57–70`) and provider |
+| `services/metadata.py:216,221,232` | SAFE — server-side `now` bound; correlated `exists()` built from static mapped columns |
+| `services/plex.py:80,85,108,122,134,142,382,417` | SAFE — module-constant `Setting.key` values, bound; `:142` iterates a static key tuple |
+| `services/cache_refresh.py:105,127,167,179,202,219,503` | SAFE — constant keys / `CONFIG_KEYS` allowlist bound via `==` and `in_()` |
+| `services/cache_refresh.py:276` | SAFE — static join/where columns; validated bounded config ints and server-side cutoffs bound; static `order_by`, `limit` binds an int |
+| `services/cache_refresh.py:357,366,400` | SAFE — `_identity_filter` builds bound column comparisons from DB-derived tuple values |
+| `services/request_log.py:88` | SAFE — static `CONFIG_KEYS` allowlist bound via `in_()` |
+| `services/request_log.py:129,149,164,170` | SAFE — DB-derived integer ids, server-side cutoff, validated int limits; static `order_by` and aggregate |
+| `services/import_service.py:58,70,83,100,231` | SAFE — constant keys bound; static `order_by(RegisteredSource.id)` |
+| `services/providers/registry.py:43` | SAFE — static `"provider_enabled"` key; values parsed through static `PROVIDER_ORDER` allowlist |
+| `services/search.py`, `services/providers/*.py` | SAFE — no SQLAlchemy import/DB session; query reaches only httpx params (`tmdb.py:28/35–39`, `tvdb.py:317–324`, `omdb.py:256–265`) or GraphQL variables (`anilist.py:212–219,308–311`) |
+| `core/validation.py:36–70`, `core/database.py:19` | SAFE — input/path normalizers only; `create_all` uses static declarative metadata |
+
+**Implementation:**
+- [x] `code/backend/tests/test_runtime_sql_injection.py` (new, 5 tests): snapshots row counts and the full table-name set through `run_db` around every request (RequestLog is expected to grow by exactly one row via middleware); quote, `--` comment, semicolon/DROP, `%`, `_`, U+2019 and curly-quote payloads across both search routes, match/source list+filters, metadata detail/images/search, settings, request-log stats, Plex status and image paths; asserts 200/422 per route contract, never 5xx, no `sqlite`/`sqlalchemy`/`syntax error`/`traceback`/driver error leakage, no row loss, no dropped table, literal payload delivery to `stub_tmdb.search_calls`, and a PATCH round-trip proving an injection string is stored as bound data (decrypts back to the literal).
+
+**Verification (all green, caches under `/var/tmp/looparr-build/metadatarr`):**
+- [x] `mkdir -p /var/tmp/looparr-build/metadatarr && df -h /var/tmp/looparr-build/metadatarr` → `/dev/nvme0n1p2` 235G size, 49G used, **176G available** (22%).
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_sql_injection.py -v --tb=short` → **5 passed** in 31.79s (initial helper used `inspect(Session)`; corrected to `inspect(session.get_bind())` before the green run).
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests -v --tb=short -q 2>&1 | tail -30` → **312 passed** in 230.81s.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm run test:backend-runtime 2>&1 | tail -12` → **230 passed** in 209.57s.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm run test:backend-contract 2>&1 | tail -8` → **312 passed** in 230.67s.
+- [x] `node scripts/test-plan-links.js` → `plan link tests passed` (exit 0).
+- [x] `git diff --check` → clean; `git status --short` → new scoped test file plus pre-existing unrelated `plan.md`/`.project_documents` changes, left untouched; no frontend, Docker, `scripts/` or dependency-file edits.
+- [x] Image-build queue: **no build queued** — backend test/documentation-only change, no assets or image content changed; no build id to record.
+
+**Result:** no injection path found, so no query-site fix was necessary; regression coverage locks the safe parameterized/allowlisted pattern. `plan.md` line 151 (SQL injection audit) ticked only after all verification passed; every other plan line and pre-existing modification left as found.
+
+---
+
 ## Session 15 — Bulk metadata import (pre-cache entire library) (2026-11-29)
 
 **Goal:** Add authenticated asynchronous bulk import endpoints, a shared source scan helper, a guarded background job with observable per-item counters, and a Settings UI trigger/progress display. Backend + frontend source change; no image build was needed (assets/backend source injected into the existing container).
