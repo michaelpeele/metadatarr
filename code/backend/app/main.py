@@ -24,7 +24,7 @@ async def seed_initial_api_key() -> str | None:
         if not active_key:
             plaintext_key, _ = await AuthService.create_api_key(db, initial_key=settings.INITIAL_API_KEY)
             await db.commit()  # persist the new key
-            logger.info(f"Initial API key generated: {plaintext_key}")
+            logger.info("Initial API key generated during startup.")
             logger.info("Save this key securely - it will not be shown again.")
             return plaintext_key
         return None
@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
     initial_key = await seed_initial_api_key()
     if initial_key:
         print(f"\n{'='*60}")
-        print(f"MetaDatarr Initial API Key: {initial_key}")
+        print("MetaDatarr initial API key was seeded during startup.")
         print(f"Save this key - it will not be shown again!")
         print(f"{'='*60}\n")
 

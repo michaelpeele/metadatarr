@@ -1,6 +1,8 @@
 """Runtime coverage for settings, cache TTL, cleanup, and purge behavior."""
 
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, select, update
@@ -301,3 +303,70 @@ def test_provider_key_mask_short_values_are_unchanged():
     assert mask_api_key("abcd1234") == "abcd1234"
     assert mask_api_key("short") == "short"
     assert mask_api_key(None) is None
+
+
+def test_settings_ignore_deploy_only_names_and_example_is_placeholder_only(monkeypatch):
+    from app.core.config import Settings
+
+    deploy_only_names = [
+        "TS_AUTHKEY",
+        "TS_CERT_DOMAIN",
+        "TS_DATA_DIR",
+        "TS_STATE_DIR",
+        "TS_EXTRA_ARGS",
+        "TS_SERVE_CONFIG",
+        "WEB_PORT",
+        "DOCKER_GID",
+        "CODEBASE_ROOT",
+        "METADATARR_INITIAL_API_KEY",
+        "COMPOSE_PROFILES",
+        "COMPOSE_FILE",
+    ]
+    for name in deploy_only_names:
+        monkeypatch.setenv(name, "not-a-real-secret")
+
+    resolved = Settings()
+    for name in deploy_only_names:
+        assert not hasattr(resolved, name), f"{name} must not become a Settings field"
+        assert name not in (resolved.model_extra or {}), f"{name} must be ignored"
+
+    template_path = Path(__file__).resolve().parents[3] / "code" / ".env.example"
+    template = template_path.read_text(encoding="utf-8")
+    for name in Settings.model_fields:
+        assert re.search(rf"^# {re.escape(name)}=", template, re.MULTILINE), (
+            f"template missing Settings name {name}"
+        )
+
+    for line in template.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            assert not re.match(r"^[A-Z][A-Z0-9_]*\s*=", stripped), (
+                f"active assignment in example template: {stripped}"
+            )
+
+    for pattern in [
+        r"tskey-[A-Za-z0-9_-]{8,}",
+        r"\bsk-[A-Za-z0-9]{16,}\b",
+        r"\bghp_[A-Za-z0-9]{16,}\b",
+        r"\bAKIA[A-Z0-9]{12,}\b",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"\bBearer\s+[A-Za-z0-9._-]{12,}",
+        r"(?<!\w)[A-Fa-f0-9]{32,}(?!\w)",
+        r"(?<![\w+/])[A-Za-z0-9+/]{40,}={0,2}(?![\w+/=])",
+    ]:
+        assert not re.search(pattern, template), f"example template resembles a live secret: {pattern}"
+
+    for name in [
+        "INITIAL_API_KEY",
+        "METADATARR_INITIAL_API_KEY",
+        "TS_AUTHKEY",
+        "PLEX_TOKEN_ENCRYPTION_KEY",
+        "PROVIDER_KEY_ENCRYPTION_KEY",
+        "TVDB_API_KEY",
+        "TVDB_PIN",
+        "OMDB_API_KEY",
+        "ANILIST_API_KEY",
+    ]:
+        value = re.search(rf"^# {name}=(.+)$", template, re.MULTILINE)
+        assert value, f"template missing placeholder for {name}"
+        assert "replace-with" in value.group(1), f"{name} is not a placeholder"

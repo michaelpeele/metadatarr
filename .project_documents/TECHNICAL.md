@@ -29,26 +29,44 @@ Browser calls use `/api/v1/*`. nginx at `code/nginx.conf:58-59` proxies `/api/*`
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `METADATARR_KEY` | Yes | — | Initial admin API key (first boot) |
-| `TMDB_API_KEY` | No | — | Pre-configure TMDB key (also configurable via UI) |
-| `PORT` | No | `5252` | Backend API port |
-| `UI_PORT` | No | `5253` | Frontend nginx port |
-| `DATABASE_URL` | No | `sqlite:///./data/metadatarr.db` | SQLite path |
-| `CACHE_TTL_MOVIE` | No | `2592000` | Movie cache TTL (seconds, 30 days) |
-| `CACHE_TTL_TV` | No | `2592000` | TV show cache TTL (30 days) |
-| `CACHE_TTL_SEASON` | No | `2592000` | Season cache TTL (30 days) |
-| `CACHE_TTL_EPISODE` | No | `2592000` | Episode cache TTL (30 days) |
-| `CACHE_TTL_SEARCH` | No | `2592000` | Search cache TTL (30 days) |
-| `CACHE_TTL_PERSON` | No | `2592000` | Person cache TTL (30 days) |
-| `CACHE_TTL_IMAGE` | No | `2592000` | Image cache TTL (30 days) |
-| `IMAGE_CACHE_ENABLED` | No | `true` | Cache poster/backdrop images locally |
-| `LOG_LEVEL` | No | `info` | Python log level |
+| `PROJECT_NAME` | No | `MetaDatarr` | Application name |
+| `API_V1_STR` | No | `/v1` | API route prefix |
+| `DATABASE_URL` | No | `sqlite+aiosqlite:////data/metadatarr.db` | SQLite path |
+| `IMAGE_CACHE_DIR` | No | `/data/image_cache` | Image cache directory (always enabled) |
+| `INITIAL_API_KEY` | No | — | Canonical name for the initial API key seeded on first boot. `METADATARR_INITIAL_API_KEY` is a deprecated deploy alias of this name; TMDB also uses it as an env fallback. |
+| `CORS_ALLOWED_ORIGINS` | No | explicit localhost/Tailscale list | Comma-separated CORS allow-list, no wildcard |
+| `PLEX_TOKEN_ENCRYPTION_KEY` | No | — | Fernet key for encrypted Plex tokens |
+| `PROVIDER_KEY_ENCRYPTION_KEY` | No | — | Fernet key for encrypted provider keys |
+| `TVDB_API_KEY` | No | — | TVDB key (also configurable via UI) |
+| `TVDB_PIN` | No | — | TVDB PIN (also configurable via UI) |
+| `OMDB_API_KEY` | No | — | OMDb key (also configurable via UI) |
+| `ANILIST_API_KEY` | No | — | AniList token (also configurable via UI) |
+| `DEFAULT_ENABLED_PROVIDERS` | No | `tmdb,tvdb,omdb,anilist` | Providers enabled by default |
+| `CACHE_REFRESH_ENABLED` | No | `true` | Enable background metadata cache refresh |
+| `CACHE_REFRESH_THRESHOLD` | No | `3` | Accesses before an entry is refreshed |
+| `CACHE_REFRESH_WINDOW_MINUTES` | No | `1440` | Look-back window |
+| `CACHE_REFRESH_LEAD_MINUTES` | No | `60` | Refresh lead time; must not exceed the window |
+| `CACHE_REFRESH_INTERVAL_MINUTES` | No | `15` | Scheduler interval |
+| `CACHE_REFRESH_MAX_ENTRIES` | No | `25` | Maximum entries refreshed per cycle |
+| `CACHE_REFRESH_FAILURE_COOLDOWN_MINUTES` | No | `60` | Retry cooldown after a failed refresh |
+| `REQUEST_LOG_ENABLED` | No | `true` | Record one request-log row per request |
+| `REQUEST_LOG_RETENTION_DAYS` | No | `30` | Delete request-log rows older than this |
+| `REQUEST_LOG_MAX_ROWS` | No | `100000` | Trim request-log rows beyond this count |
+| `REQUEST_LOG_SWEEP_INTERVAL_MINUTES` | No | `60` | Retention sweep interval |
+| `REQUEST_LOG_BATCH_SIZE` | No | `1000` | Rows deleted per retention batch |
+| `RATE_LIMIT_ENABLED` | No | `true` | Enable per-client rate limiting |
+| `RATE_LIMIT_MAX_REQUESTS` | No | `600` | Requests per client per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | No | `60` | Rate-limit window in seconds |
+| `RATE_LIMIT_EXEMPT_PATHS` | No | `/health,/docs,/redoc,/openapi.json` | Paths exempt from rate limiting |
+| `RATE_LIMIT_TRUST_PROXY` | No | `false` | Trust forwarded client headers |
 | `RATE_LIMIT_PER_KEY_ENABLED` | No | `true` | Enable per-key request quotas |
 | `RATE_LIMIT_PER_KEY_MAX_REQUESTS` | No | `300` | Requests per key per fixed window |
 | `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` | No | `60` | Per-key quota window in seconds |
 
-TTL env rows above are design targets for future per-type configuration. Current backend
-uses one cache TTL setting. UI Settings → Cache exposes cleanup only.
+There are no per-type TTL variables. The cache lifetime is one setting in the
+database (`cache_ttl_days`, exposed in UI Settings → Cache); the `CACHE_REFRESH_*`
+names above control background refresh only. nginx listeners are fixed at `5252`
+and `5253`; `WEB_PORT` maps the Tailscale sidecar's HTTP port on the host.
 
 ## Docker
 
@@ -63,8 +81,7 @@ services:
       - arr_network
       - tailscale
     environment:
-      - METADATARR_KEY=${METADATARR_KEY}
-      - TMDB_API_KEY=${TMDB_API_KEY}
+      - INITIAL_API_KEY=${METADATARR_INITIAL_API_KEY:-}  # deprecated host alias
     volumes:
       - ./data:/app/data
       - /media:/media:ro              # path mappings — adjust to match your layout
@@ -89,7 +106,7 @@ No `ports:` by default — internal/ tailscale only.
 
 ## Database Location
 
-`/app/data/metadatarr.db` inside the container, mapped to `./data/` on the host.
+`/data/db/metadatarr.db` inside the container, in the named `metadatarr_data` volume.
 
 ## API Authentication
 

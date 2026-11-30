@@ -141,7 +141,7 @@ async function createContainer(networkId, name, config) {
       return null;
     }
   } else {
-    console.error(`[!] Failed to create container ${name}: ${res.status} - ${JSON.stringify(res.body)}`);
+    console.error(`[!] Failed to create container ${name}: ${res.status} - Docker rejected the container configuration`);
     return null;
   }
 }

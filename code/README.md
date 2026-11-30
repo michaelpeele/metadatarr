@@ -149,6 +149,24 @@ curl -X POST https://metadatarr.tail0307d.ts.net/api/v1/plex/servers/select \
 - `5253` — Frontend UI (mapped to host `WEB_PORT`)
 - `80/443` — Tailscale HTTP/HTTPS (mapped to host)
 
+## Environment variables and secrets
+
+`code/.env.example` is a tracked, placeholder-only template covering every
+`Settings` name plus deploy-only variables. Copy it to the local, ignored
+`code/.env` and fill in real values there; never commit a populated `.env`,
+put keys in image layers, or paste them into logs.
+
+- `INITIAL_API_KEY` — canonical name for the key seeded on first boot.
+- `METADATARR_INITIAL_API_KEY` — **deprecated** deploy alias of `INITIAL_API_KEY`;
+  supported by `docker-compose.yml` and the start scripts for existing installs.
+- `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`.
+- `TS_AUTHKEY`, `TS_CERT_DOMAIN`, `TS_DATA_DIR`, `WEB_PORT`, `DOCKER_GID`,
+  `CODEBASE_ROOT` — deploy-only names; see the template for the full list.
+- Provider credentials use `TVDB_API_KEY`, `TVDB_PIN`, `OMDB_API_KEY`, and
+  `ANILIST_API_KEY`; TMDB uses `INITIAL_API_KEY` as its environment fallback.
+- Encryption keys use `PLEX_TOKEN_ENCRYPTION_KEY` and
+  `PROVIDER_KEY_ENCRYPTION_KEY`; TMDB has no separate environment variable.
+
 ## Access Without Tailscale
 
 If you want to access MetaDatarr without Tailscale (e.g., local network access or port publishing), the following changes to `docker-compose.yml` would be required:
@@ -190,7 +208,7 @@ If you want to access MetaDatarr without Tailscale (e.g., local network access o
 
 5. **Update .env file:**
    - Remove or comment out `TS_AUTHKEY` (no longer needed)
-   - Keep other variables like `METADATARR_INITIAL_API_KEY` if using them
+   - Keep `INITIAL_API_KEY` if using it (`METADATARR_INITIAL_API_KEY` is a deprecated alias)
 
 6. **Alternative: Use Traefik/Caddy for HTTPS**
    - If you need HTTPS without Tailscale, add a reverse proxy:

@@ -622,23 +622,42 @@ documented in the README.md when the project reaches implementation.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `METADATARR_KEY` | — | **Required.** Initial admin API key (first boot) |
-| `TMDB_API_KEY` | — | Optional: pre-configure TMDB (can also set via UI) |
-| `PORT` | `5252` | Backend API port |
-| `UI_PORT` | `5253` | Frontend nginx port |
-| `DATABASE_URL` | `sqlite:///./data/metadatarr.db` | SQLite path |
-| `LOG_LEVEL` | `info` | Python log level |
-| `CACHE_TTL_MOVIE` | `2592000` | Movie cache TTL (seconds, 30 days) |
-| `CACHE_TTL_TV` | `2592000` | TV show cache TTL (30 days) |
-| `CACHE_TTL_SEASON` | `2592000` | Season cache TTL (30 days) |
-| `CACHE_TTL_EPISODE` | `2592000` | Episode cache TTL (30 days) |
-| `CACHE_TTL_SEARCH` | `2592000` | Search cache TTL (30 days) |
-| `CACHE_TTL_PERSON` | `2592000` | Person cache TTL (30 days) |
-| `CACHE_TTL_IMAGE` | `2592000` | Image cache TTL (30 days) |
-| `IMAGE_CACHE_ENABLED` | `true` | Cache poster/backdrop images locally |
+| `INITIAL_API_KEY` | — | Canonical initial admin API key (first boot). `METADATARR_INITIAL_API_KEY` is a deprecated deploy alias; TMDB also uses this value as an env fallback. |
+| `PROJECT_NAME` | `MetaDatarr` | Application name |
+| `API_V1_STR` | `/v1` | API route prefix |
+| `DATABASE_URL` | `sqlite+aiosqlite:////data/metadatarr.db` | SQLite path |
+| `IMAGE_CACHE_DIR` | `/data/image_cache` | Image cache directory (always enabled) |
+| `CORS_ALLOWED_ORIGINS` | explicit localhost/Tailscale list | Comma-separated CORS allow-list, no wildcard |
+| `PLEX_TOKEN_ENCRYPTION_KEY` | — | Fernet key for encrypted Plex tokens |
+| `PROVIDER_KEY_ENCRYPTION_KEY` | — | Fernet key for encrypted provider keys |
+| `TVDB_API_KEY` | — | Optional TVDB key (also configurable via UI) |
+| `TVDB_PIN` | — | Optional TVDB PIN (also configurable via UI) |
+| `OMDB_API_KEY` | — | Optional OMDb key (also configurable via UI) |
+| `ANILIST_API_KEY` | — | Optional AniList token (also configurable via UI) |
+| `DEFAULT_ENABLED_PROVIDERS` | `tmdb,tvdb,omdb,anilist` | Providers enabled by default |
+| `CACHE_REFRESH_ENABLED` | `true` | Enable background metadata cache refresh |
+| `CACHE_REFRESH_THRESHOLD` | `3` | Accesses before an entry is refreshed |
+| `CACHE_REFRESH_WINDOW_MINUTES` | `1440` | Look-back window |
+| `CACHE_REFRESH_LEAD_MINUTES` | `60` | Refresh lead time; must not exceed the window |
+| `CACHE_REFRESH_INTERVAL_MINUTES` | `15` | Scheduler interval |
+| `CACHE_REFRESH_MAX_ENTRIES` | `25` | Maximum entries refreshed per cycle |
+| `CACHE_REFRESH_FAILURE_COOLDOWN_MINUTES` | `60` | Retry cooldown after a failed refresh |
+| `RATE_LIMIT_ENABLED` | `true` | Enable per-client rate limiting |
+| `RATE_LIMIT_MAX_REQUESTS` | `600` | Requests per client per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window in seconds |
+| `RATE_LIMIT_EXEMPT_PATHS` | `/health,/docs,/redoc,/openapi.json` | Paths exempt from rate limiting |
+| `RATE_LIMIT_TRUST_PROXY` | `false` | Trust forwarded client headers |
+| `RATE_LIMIT_PER_KEY_ENABLED` | `true` | Enable per-key request quotas |
+| `RATE_LIMIT_PER_KEY_MAX_REQUESTS` | `300` | Requests per key per fixed window |
+| `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` | `60` | Per-key quota window in seconds |
 
-All TTL values are overridable in the UI Settings page (Cache tab).
-Environment variables set the initial defaults on first boot.
+The cache lifetime is a database setting exposed in the UI Settings page (Cache tab),
+not a per-type TTL environment variable. The `CACHE_REFRESH_*` names above control
+background refresh only. nginx listeners are fixed at `5252` and `5253`; `WEB_PORT`
+maps the Tailscale sidecar's HTTP port on the host.
+
+Copy `code/.env.example` to a local, ignored `code/.env` and replace placeholders
+there. Real keys never belong in tracked files, docs, or image layers.
 
 ## 11. Project Structure
 
@@ -707,8 +726,7 @@ services:
       - arr_network
       - tailscale
     environment:
-      - METADATARR_KEY=${METADATARR_KEY}
-      - TMDB_API_KEY=${TMDB_API_KEY}
+      - INITIAL_API_KEY=${METADATARR_INITIAL_API_KEY:-}  # deprecated host alias
     volumes:
       - ./data:/app/data
       - /media:/media:ro              # path mappings — adjust to match your layout

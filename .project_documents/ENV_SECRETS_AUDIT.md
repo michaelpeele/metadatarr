@@ -134,8 +134,8 @@ Remediation: strip userinfo and token-like query parameters from returned URIs, 
 
 ## Verification performed
 
-- Ignore rules and template tracking confirmed with `git check-ignore -v` and `git ls-files`; no `.env` path is tracked, `.env.example` is untracked, and its content is placeholder-only.
+- Ignore rules re-checked after remediation: `!.env.example` follows `.env.*`; plain `git check-ignore code/.env.example` reports no ignore match (the verbose negation rule is expected), and the template is stageable and placeholder-only.
 - `.dockerignore` exclusion, Dockerfile/entrypoint/CI evidence, and static test scripts reviewed without finding a literal secret value.
-- Backend, client, docs, and tests inventoried: 25 config names, 21 drifted/deploy-only names, 13 env-reading attributes, 7 secret-bearing responses, 3 leak sinks, and zero live secrets.
-- Full `npm test` was run; it includes backend pytest, frontend Vitest, docker-hardening, and HTTPS checks. Result: passed (exit code 0); frontend Vitest reported 27 passed tests, and both docker-hardening and HTTPS contracts passed.
-- No source change made by this audit; no Docker command run.
+- Backend, client, docs, and tests inventoried: 33 actual config fields (the earlier count of 25 understated them), 21 drifted/deploy-only names, 13 env-reading attributes, 7 secret-bearing responses, 3 leak sinks, and zero live secrets. The template and regression tests now enumerate every field directly from `config.py`.
+- Full `npm test` was run after remediation; it includes backend pytest, frontend Vitest, docker-hardening, HTTPS, and the new env-secrets contract. Result: passed (exit code 0): 242 backend tests and 27 frontend tests passed; all static contracts passed.
+- No live secret was printed by the audit, and no Docker command was run locally. The image build queue at the documented build API address was attempted but unavailable (`curl` connection refused on port 3000), so no build id could be recorded; production asset gate checks in the root test chain still passed.

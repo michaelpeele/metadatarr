@@ -112,13 +112,25 @@ docker exec ts-metadatarr tailscale serve status
 
 ## Environment Variables
 
+`code/.env.example` is the tracked, placeholder-only template. Copy it to the
+local, ignored `code/.env`; real keys must never be committed or baked into an
+image. Deploy-only names (such as `TS_DATA_DIR`, `TS_STATE_DIR`, `TS_EXTRA_ARGS`,
+and `TS_SERVE_CONFIG`) are listed there alongside all backend `Settings` names.
+
 ### Required
 - `TS_AUTHKEY` — Tailscale auth key from Admin Console
 
 ### Optional
 - `WEB_PORT` — Local HTTP port mapping (default: 5253)
 - `TS_CERT_DOMAIN` — Override auto-detected Tailscale domain
-- `METADATARR_INITIAL_API_KEY` — Pre-seed API key (generated if omitted)
+- `INITIAL_API_KEY` — canonical name for the API key pre-seeded on first boot (generated if omitted)
+- `METADATARR_INITIAL_API_KEY` — **deprecated** deploy alias of `INITIAL_API_KEY`, still accepted by compose and the start scripts
+- `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`
+- `IMAGE_CACHE_DIR` — defaults to `/data/image_cache`
+- `PLEX_TOKEN_ENCRYPTION_KEY` / `PROVIDER_KEY_ENCRYPTION_KEY` — Fernet keys for encrypted secrets
+- `TVDB_API_KEY`, `TVDB_PIN`, `OMDB_API_KEY`, `ANILIST_API_KEY` — env fallbacks for provider credentials (TMDB uses `INITIAL_API_KEY`)
+- `CORS_ALLOWED_ORIGINS` — explicit comma-separated allow-list, no wildcard
+- `CACHE_REFRESH_*`, `REQUEST_LOG_*`, `RATE_LIMIT_*` — see the template for all supported names and defaults
 - `RATE_LIMIT_PER_KEY_ENABLED` — Enable per-key request quotas (default: `true`)
 - `RATE_LIMIT_PER_KEY_MAX_REQUESTS` — Requests per key per window (default: `300`)
 - `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` — Per-key quota window in seconds (default: `60`)
