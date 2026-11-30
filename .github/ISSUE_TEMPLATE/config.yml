@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/michaelpeele/metadatarr/security/policy
+    about: Report vulnerabilities privately through GitHub Security. See SECURITY.md in the repository root.

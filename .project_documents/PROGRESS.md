@@ -4,6 +4,16 @@
 
 ---
 
+## Session 18 — Issue templates (2026-11-30)
+
+**Goal:** Add GitHub issue templates that match `CONTRIBUTING.md` conventions and route security reports privately.
+
+**Implementation:** Added `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, and `.github/ISSUE_TEMPLATE/config.yml`. Bug prompts cover version or commit, affected component, reproduction steps, expected behavior, actual behavior, and redacted logs. Feature prompts cover use case and scope. Blank issues are disabled; the security contact link points to the repository security policy.
+
+**Verification evidence:** YAML parsing, front matter, and required-field checks passed. `node scripts/test-plan-links.js`, `node scripts/test-workflow.js`, `PATH=/tmp/opencode/bin:$PATH npm test`, and `git diff --check` passed. `npm test` included `242 passed` backend tests, `27 passed` frontend tests, `docker hardening contract ok`, dependency audit, env secrets, and HTTPS config checks.
+
+**Result:** Templates added. Ticked only `[sprint:roadmap-reconciliation] Add issue templates.` in `plan.md`. No image build was queued.
+
 ## Session 16 — SQL injection audit (2026-11-30)
 
 **Goal:** Statically review every database query path for SQL-injection exposure, fix any genuine finding at its owning site, add focused runtime regression coverage, and tick only `[sprint:roadmap-reconciliation] Add SQL injection audit.` in `plan.md` after verification. Backend-only audit/test/documentation change; no image rebuild required.

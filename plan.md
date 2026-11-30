@@ -156,7 +156,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add dependency vulnerability scanning (pip-audit, npm audit).
 - [x] [sprint:roadmap-reconciliation] Expand README with setup instructions, screenshots, and API docs.
 - [x] [sprint:roadmap-reconciliation] Add contributing guidelines.
-- [ ] [sprint:roadmap-reconciliation] Add issue templates.
+- [x] [sprint:roadmap-reconciliation] Add issue templates.
 - [ ] [sprint:roadmap-reconciliation] Add CI/CD lint and test jobs alongside Docker build.
 - [ ] [sprint:roadmap-reconciliation] Add versioning strategy (semver).
 
