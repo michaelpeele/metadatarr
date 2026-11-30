@@ -10,6 +10,10 @@ from app.models import ApiKey
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+def key_identity(plaintext_key: str) -> str:
+    """Return a stable, non-reversible identity for rate-limit buckets."""
+    return hashlib.sha256(plaintext_key.encode()).hexdigest()[:32]
+
 class AuthService:
     KEY_PREFIX = "mdt_"
     KEY_LENGTH = 32
@@ -65,18 +69,18 @@ class AuthService:
         return result.scalar_one_or_none()
     
     @staticmethod
-    async def validate_key(db: AsyncSession, provided_key: str) -> bool:
-        """Validate a provided API key against the active key."""
+    async def validate_key(db: AsyncSession, provided_key: str) -> Optional[ApiKey]:
+        """Validate a provided API key and return its record when valid."""
         active_key = await AuthService.get_active_key(db)
         if not active_key:
-            return False
+            return None
         if not AuthService.verify_key(provided_key, active_key.key_hash):
-            return False
+            return None
         
         # Update last_used_at
         active_key.last_used_at = datetime.utcnow()
         await db.commit()
-        return True
+        return active_key
     
     @staticmethod
     async def revoke_key(db: AsyncSession) -> bool:

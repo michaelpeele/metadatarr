@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_EXEMPT_PATHS: str = "/health,/docs,/redoc,/openapi.json"
     RATE_LIMIT_TRUST_PROXY: bool = False
 
+    # Per-API-key quotas (in-memory, fixed window, per-process)
+    RATE_LIMIT_PER_KEY_ENABLED: bool = True
+    RATE_LIMIT_PER_KEY_MAX_REQUESTS: int = Field(default=300, ge=1)
+    RATE_LIMIT_PER_KEY_WINDOW_SECONDS: int = Field(default=60, ge=1)
+
     @model_validator(mode="after")
     def _validate_cache_refresh_window(self):
         if self.CACHE_REFRESH_LEAD_MINUTES > self.CACHE_REFRESH_WINDOW_MINUTES:

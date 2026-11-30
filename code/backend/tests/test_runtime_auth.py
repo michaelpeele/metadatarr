@@ -1,5 +1,29 @@
+from types import SimpleNamespace
+
+import pytest
+from starlette.requests import Request
+
 from app.api.v1.settings import mask_api_key
-from app.services.auth import AuthService
+from app.core.security import _validate_and_enforce_key_quota
+from app.services import rate_limit
+from app.services.auth import AuthService, key_identity
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit():
+    rate_limit.reset_rate_limit_store()
+    yield
+    rate_limit.reset_rate_limit_store()
+
+
+def _set_limits(monkeypatch, key_max=10, ip_max=1000, key_enabled=True):
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_PER_KEY_MAX_REQUESTS", key_max)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_PER_KEY_WINDOW_SECONDS", 60)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_PER_KEY_ENABLED", key_enabled)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_MAX_REQUESTS", ip_max)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_TRUST_PROXY", False)
 
 
 def test_missing_api_key_returns_401(client):
@@ -8,6 +32,7 @@ def test_missing_api_key_returns_401(client):
     assert response.status_code == 401
     assert response.json()["detail"] == "Missing Authorization header"
     assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
 
 
 def test_invalid_api_key_returns_401(client):
@@ -19,6 +44,7 @@ def test_invalid_api_key_returns_401(client):
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid or revoked API key"
     assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
 
 
 def test_revoked_key_cannot_authenticate(client, auth_headers):
@@ -29,6 +55,35 @@ def test_revoked_key_cannot_authenticate(client, auth_headers):
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid or revoked API key"
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
+
+
+def test_key_quota_state_uses_integer_db_id(monkeypatch, run_db):
+    _set_limits(monkeypatch)
+    synthetic_key = "synthetic-key-for-state"
+
+    async def fake_validate(db, provided_key):
+        assert provided_key == synthetic_key
+        return SimpleNamespace(id=7)
+
+    monkeypatch.setattr(AuthService, "validate_key", staticmethod(fake_validate))
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [],
+            "client": ("testclient", 50000),
+        }
+    )
+
+    async def check(db):
+        return await _validate_and_enforce_key_quota(request, synthetic_key, db, required=True)
+
+    assert run_db(check) is True
+    assert request.state.api_key_id == 7
+    assert isinstance(request.state.api_key_id, int)
+    assert request.state.api_key_identity == key_identity(synthetic_key)
 
 
 def test_rotate_invalidates_old_key(client, auth_headers, api_key, run_db):
@@ -76,6 +131,89 @@ def test_generate_new_key_invalidates_previous_key(client, auth_headers, api_key
 
     new_headers = {"Authorization": f"Bearer {generated_key}"}
     assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 200
+
+
+def test_rotate_clears_old_key_bucket(client, auth_headers, api_key, monkeypatch, run_db):
+    _set_limits(monkeypatch, key_max=5)
+
+    assert client.get("/v1/auth/keys/status", headers=auth_headers).status_code == 200
+    old_bucket = f"key:{key_identity(api_key)}"
+    assert old_bucket in rate_limit._buckets
+
+    response = client.post("/v1/auth/keys/rotate", headers=auth_headers)
+    assert response.status_code == 200
+
+    async def rotate(db):
+        full_key, _ = await AuthService.rotate_key(db)
+        await db.commit()
+        return full_key
+
+    new_key = run_db(rotate)
+    new_bucket = f"key:{key_identity(new_key)}"
+
+    assert old_bucket not in rate_limit._buckets
+    assert new_bucket not in rate_limit._buckets
+
+    _set_limits(monkeypatch, key_max=1)
+    new_headers = {"Authorization": f"Bearer {new_key}"}
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 200
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 429
+    assert all(api_key not in bucket and new_key not in bucket for bucket in rate_limit._buckets)
+
+
+def test_revoke_clears_old_key_bucket(client, auth_headers, api_key, run_db, monkeypatch):
+    _set_limits(monkeypatch, key_max=5)
+
+    assert client.get("/v1/auth/keys/status", headers=auth_headers).status_code == 200
+    old_bucket = f"key:{key_identity(api_key)}"
+    assert old_bucket in rate_limit._buckets
+
+    revoke = client.delete("/v1/auth/keys", headers=auth_headers)
+    assert revoke.status_code == 204
+    assert old_bucket not in rate_limit._buckets
+
+    async def generate(db):
+        full_key, _ = await AuthService.create_api_key(db)
+        await db.commit()
+        return full_key
+
+    new_key = run_db(generate)
+    new_bucket = f"key:{key_identity(new_key)}"
+    assert new_bucket not in rate_limit._buckets
+
+    _set_limits(monkeypatch, key_max=1)
+    new_headers = {"Authorization": f"Bearer {new_key}"}
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 200
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 429
+    assert all(api_key not in bucket and new_key not in bucket for bucket in rate_limit._buckets)
+
+
+def test_generate_clears_old_key_bucket(client, auth_headers, api_key, monkeypatch, run_db):
+    _set_limits(monkeypatch, key_max=5)
+
+    assert client.get("/v1/auth/keys/status", headers=auth_headers).status_code == 200
+    old_bucket = f"key:{key_identity(api_key)}"
+    assert old_bucket in rate_limit._buckets
+
+    response = client.post("/v1/auth/keys", headers=auth_headers)
+    assert response.status_code == 201
+
+    async def generate(db):
+        full_key, _ = await AuthService.create_api_key(db)
+        await db.commit()
+        return full_key
+
+    new_key = run_db(generate)
+    new_bucket = f"key:{key_identity(new_key)}"
+
+    assert old_bucket not in rate_limit._buckets
+    assert new_bucket not in rate_limit._buckets
+
+    _set_limits(monkeypatch, key_max=1)
+    new_headers = {"Authorization": f"Bearer {new_key}"}
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 200
+    assert client.get("/v1/auth/keys/status", headers=new_headers).status_code == 429
+    assert all(api_key not in bucket and new_key not in bucket for bucket in rate_limit._buckets)
 
 
 def test_key_status_reports_active_key_and_last_use(client, auth_headers, api_key):

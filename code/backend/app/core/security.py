@@ -3,9 +3,43 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.services.auth import AuthService
+from app.core.config import settings
+from app.services.auth import AuthService, key_identity
+from app.services.rate_limit import check_key_rate_limit
 
 security = HTTPBearer(auto_error=False)
+
+async def _validate_and_enforce_key_quota(
+    request: Request,
+    provided_key: str,
+    db: AsyncSession,
+    required: bool,
+) -> bool:
+    """Validate one key, expose its identity, and enforce its quota."""
+    api_key = await AuthService.validate_key(db, provided_key)
+    if not api_key:
+        if required:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked API key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return False
+
+    identity = key_identity(provided_key)
+    request.state.api_key_id = api_key.id
+    request.state.api_key_identity = identity
+
+    if settings.RATE_LIMIT_PER_KEY_ENABLED:
+        allowed, retry_after = check_key_rate_limit(identity)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    return True
 
 async def get_current_api_key(
     request: Request,
@@ -24,15 +58,7 @@ async def get_current_api_key(
         )
     
     provided_key = credentials.credentials
-    is_valid = await AuthService.validate_key(db, provided_key)
-    
-    if not is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or revoked API key",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
+    await _validate_and_enforce_key_quota(request, provided_key, db, required=True)
     return provided_key
 
 async def optional_api_key(
@@ -45,6 +71,6 @@ async def optional_api_key(
         return None
     
     provided_key = credentials.credentials
-    is_valid = await AuthService.validate_key(db, provided_key)
-    
-    return provided_key if is_valid else None
+    if await _validate_and_enforce_key_quota(request, provided_key, db, required=False):
+        return provided_key
+    return None

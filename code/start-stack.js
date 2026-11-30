@@ -211,6 +211,9 @@ async function main() {
       IMAGE_CACHE_DIR: '/data/image_cache',
       INITIAL_API_KEY: env.METADATARR_INITIAL_API_KEY || '',
       LOG_LEVEL: 'info',
+      RATE_LIMIT_PER_KEY_ENABLED: env.RATE_LIMIT_PER_KEY_ENABLED ?? 'true',
+      RATE_LIMIT_PER_KEY_MAX_REQUESTS: env.RATE_LIMIT_PER_KEY_MAX_REQUESTS ?? '300',
+      RATE_LIMIT_PER_KEY_WINDOW_SECONDS: env.RATE_LIMIT_PER_KEY_WINDOW_SECONDS ?? '60',
     },
     volumes: [['metadatarr_data', '/data']],
     healthcheck: {

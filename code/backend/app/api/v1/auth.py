@@ -4,7 +4,8 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.security import get_current_api_key
-from app.services.auth import AuthService
+from app.services.auth import AuthService, key_identity
+from app.services.rate_limit import clear_key_rate_limit
 
 router = APIRouter()
 
@@ -26,6 +27,7 @@ async def create_api_key(
 ):
     """Generate a new API key (revokes existing active key)."""
     full_key, api_key = await AuthService.create_api_key(db)
+    clear_key_rate_limit(key_identity(current_key))
     return KeyResponse(
         key=full_key,
         prefix=api_key.key_prefix,
@@ -56,6 +58,7 @@ async def revoke_api_key(
 ):
     """Revoke the currently active API key."""
     await AuthService.revoke_key(db)
+    clear_key_rate_limit(key_identity(current_key))
     return None
 
 @router.post("/keys/rotate", response_model=KeyResponse)
@@ -65,6 +68,7 @@ async def rotate_api_key(
 ):
     """Rotate the API key (generate new, revoke old)."""
     full_key, api_key = await AuthService.rotate_key(db)
+    clear_key_rate_limit(key_identity(current_key))
     return KeyResponse(
         key=full_key,
         prefix=api_key.key_prefix,

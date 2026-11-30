@@ -119,6 +119,9 @@ docker exec ts-metadatarr tailscale serve status
 - `WEB_PORT` — Local HTTP port mapping (default: 5253)
 - `TS_CERT_DOMAIN` — Override auto-detected Tailscale domain
 - `METADATARR_INITIAL_API_KEY` — Pre-seed API key (generated if omitted)
+- `RATE_LIMIT_PER_KEY_ENABLED` — Enable per-key request quotas (default: `true`)
+- `RATE_LIMIT_PER_KEY_MAX_REQUESTS` — Requests per key per window (default: `300`)
+- `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` — Per-key quota window in seconds (default: `60`)
 - `CODEBASE_ROOT` — Mount path for doctor profile (default: `./`)
 - `DOCKER_GID` — Docker socket group ID for doctor (default: 0)
 
@@ -182,6 +185,7 @@ All `/api/v1/*` routes require `Authorization: Bearer <api_key>` header.
 - **No published ports:** All access via Tailscale network
 - **SQLite persistence:** Database + images stored in `metadatarr_data` volume
 - **Bearer token auth:** Only 1 active API key allowed at a time
+- **Per-key quotas:** In-memory fixed-window counters for the active key; reset on restart
 - **TMDB integration:** Configurable API key, images cached locally
 
 ## Next Steps

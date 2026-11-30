@@ -43,6 +43,9 @@ Browser calls use `/api/v1/*`. nginx at `code/nginx.conf:58-59` proxies `/api/*`
 | `CACHE_TTL_IMAGE` | No | `2592000` | Image cache TTL (30 days) |
 | `IMAGE_CACHE_ENABLED` | No | `true` | Cache poster/backdrop images locally |
 | `LOG_LEVEL` | No | `info` | Python log level |
+| `RATE_LIMIT_PER_KEY_ENABLED` | No | `true` | Enable per-key request quotas |
+| `RATE_LIMIT_PER_KEY_MAX_REQUESTS` | No | `300` | Requests per key per fixed window |
+| `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` | No | `60` | Per-key quota window in seconds |
 
 TTL env rows above are design targets for future per-type configuration. Current backend
 uses one cache TTL setting. UI Settings → Cache exposes cleanup only.
@@ -95,3 +98,8 @@ Authorization: Bearer <metadatarr_api_key>
 ```
 
 All `/v1/*` endpoints require a valid, non-revoked API key.
+
+Per-key quotas use fixed windows keyed by a SHA-256 digest of the active key.
+Only one API key is active, so authenticated traffic shares one bucket until
+rotation or revocation clears it. Counters are in-memory per process and reset
+on restart.
