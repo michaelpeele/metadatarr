@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node scripts/test-plan-links.js && node scripts/test-icon.js && node scripts/test-api-prefix.js && node scripts/test-route-coverage.js && node scripts/test-settings-contract.js && node scripts/test-health-route.js && node scripts/test-key-flows.js && node scripts/test-poster-grid.js && node scripts/test-ui-descriptions.js && node scripts/test-workflow.js && node scripts/test-production-gate.js && python3 -m pytest code/backend/tests -v && python3 -m pytest code/backend/tests/test_runtime_*.py -v && npm run test:cache-refresh && npm --prefix code/frontend test && npm run test:dependency-audit && npm run test:env-secrets && npm run test:https",
+    "test": "node scripts/test-plan-links.js && node scripts/test-icon.js && node scripts/test-api-prefix.js && node scripts/test-route-coverage.js && node scripts/test-settings-contract.js && node scripts/test-health-route.js && node scripts/test-key-flows.js && node scripts/test-poster-grid.js && node scripts/test-ui-descriptions.js && node scripts/test-workflow.js && node scripts/test-production-gate.js && python3 -m pytest code/backend/tests -v && python3 -m pytest code/backend/tests/test_runtime_*.py -v && npm run test:cache-refresh && npm --prefix code/frontend test && npm run test:docker-hardening && npm run test:dependency-audit && npm run test:env-secrets && npm run test:ci-workflow && npm run test:https",
     "test:plan-links": "node scripts/test-plan-links.js",
     "test:icon": "node scripts/test-icon.js",
     "test:api-prefix": "node scripts/test-api-prefix.js",
@@ -24,6 +24,8 @@
     "test:frontend-dom": "npm --prefix code/frontend test",
     "test:dependency-audit": "node scripts/test-dependency-audit.js",
     "test:https": "node scripts/test-https-config.js",
-    "test:env-secrets": "node scripts/test-env-secrets.js"
+    "test:docker-hardening": "node scripts/test-docker-hardening.js",
+    "test:env-secrets": "node scripts/test-env-secrets.js",
+    "test:ci-workflow": "node scripts/test-ci-workflow.js"
   }
 }

@@ -67,7 +67,7 @@ npm --prefix code/frontend test
 npm test
 ```
 
-Focused root scripts: `npm run test:plan-links`, `npm run test:backend-contract`, `npm run test:backend-runtime`, `npm run test:frontend-dom`, and `npm run test:dependency-audit`.
+Focused root scripts: `npm run test:plan-links`, `npm run test:backend-contract`, `npm run test:backend-runtime`, `npm run test:frontend-dom`, `npm run test:dependency-audit`, and `npm run test:ci-workflow`.
 
 Full `npm test` is the final gate. Backend dev requirements live in [requirements-dev.txt](code/backend/requirements-dev.txt).
 
