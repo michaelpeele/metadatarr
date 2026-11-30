@@ -1,14 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import Annotated, List, Optional, Dict, Any
 from datetime import datetime
 import httpx
 
 from app.core.database import get_db
 from app.core.security import get_current_api_key
+from app.core.validation import MAX_ID, MAX_SEARCH_QUERY_LENGTH, ensure_non_blank
 from app.models import ManualMatch, RegisteredSource, CachedMetadata, Setting
 from app.services.metadata import CacheService
 from app.services.providers import (
@@ -206,10 +207,10 @@ async def get_provider(
 
 @router.get("/search", response_model=MediaSearchResult)
 async def search_media(
-    q: str = Query(..., min_length=1, description="Search query"),
+    q: str = Query(..., min_length=1, max_length=MAX_SEARCH_QUERY_LENGTH, description="Search query"),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=1000),
     provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist|all)$"),
     db: AsyncSession = Depends(get_db),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
@@ -218,6 +219,11 @@ async def search_media(
     anilist: Optional[AniListProvider] = Depends(_optional_anilist),
 ):
     """Search one provider or all enabled providers for movies or TV shows."""
+    try:
+        ensure_non_blank(q, "q")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
     if provider == "all":
         enabled_providers = await load_enabled_providers(db)
         results = await search_all_providers(
@@ -269,9 +275,9 @@ async def search_media(
 
 @router.get("/{tmdb_id}", response_model=MetadataResponse)
 async def get_media_metadata(
-    tmdb_id: int,
+    tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     media_type: str = Query(..., pattern="^(movie|tv)$"),
-    source_id: Optional[int] = Query(None),
+    source_id: Optional[int] = Query(None, ge=1, le=MAX_ID),
     provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     db: AsyncSession = Depends(get_db),
     cache: CacheService = Depends(get_cache_service),
@@ -328,7 +334,7 @@ async def get_media_metadata(
 
 @router.get("/{tmdb_id}/images")
 async def get_media_images(
-    tmdb_id: int,
+    tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
     cache: CacheService = Depends(get_cache_service),

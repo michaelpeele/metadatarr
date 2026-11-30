@@ -233,7 +233,7 @@ def test_image_proxy_serves_cached_content_type(
 
 def test_image_proxy_rejects_invalid_size(client, auth_headers):
     response = client.get("/v1/images/not-a-size/poster.jpg", headers=auth_headers)
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 def test_metadata_all_providers_merge_with_dedupe_and_order(

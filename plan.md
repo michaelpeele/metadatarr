@@ -147,7 +147,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add CORS lockdown (explicit allowed origins).
 - [x] [sprint:roadmap-reconciliation] Add rate limiting on API endpoints.
 - [ ] [sprint:roadmap-reconciliation] Add HTTPS support (TLS termination or reverse proxy config).
-- [ ] [sprint:roadmap-reconciliation] Add input validation / sanitization on all endpoints.
+- [x] [sprint:roadmap-reconciliation] Add input validation / sanitization on all endpoints.
 - [ ] [sprint:roadmap-reconciliation] Add SQL injection audit.
 - [ ] [sprint:roadmap-reconciliation] Add API key rate limiting (per-key request quotas).
 - [ ] [sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).

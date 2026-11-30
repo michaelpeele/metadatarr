@@ -1,14 +1,23 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, Request, Path
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel, Field
-from typing import List, Optional
+from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, List, Optional
 from datetime import datetime
 import httpx
 
 from app.core.database import get_db, async_session_maker
 from app.core.security import get_current_api_key
+from app.core.validation import (
+    MAX_FOLDER_PATH_LENGTH,
+    MAX_ID,
+    MAX_SEARCH_QUERY_LENGTH,
+    MAX_YEAR,
+    MIN_YEAR,
+    ensure_non_blank,
+    ensure_relative_path,
+)
 from app.models import ManualMatch, RegisteredSource, Setting
 from app.services.metadata import CacheService
 from app.services.providers import (
@@ -59,12 +68,22 @@ class SearchMatchesResponse(BaseModel):
     total_results: int
 
 class MatchCreate(BaseModel):
-    source_id: int
+    source_id: int = Field(..., ge=1, le=MAX_ID)
     media_type: str = Field(..., pattern="^(movie|tv)$")
-    local_title: str
-    local_year: Optional[int] = None
-    local_folder_path: str
-    tmdb_id: int
+    local_title: str = Field(..., min_length=1, max_length=500)
+    local_year: Optional[int] = Field(None, ge=MIN_YEAR, le=MAX_YEAR)
+    local_folder_path: str = Field(..., min_length=1, max_length=MAX_FOLDER_PATH_LENGTH)
+    tmdb_id: int = Field(..., ge=1, le=MAX_ID)
+
+    @field_validator("local_title")
+    @classmethod
+    def validate_local_title(cls, value: str) -> str:
+        return ensure_non_blank(value, "local_title")
+
+    @field_validator("local_folder_path")
+    @classmethod
+    def validate_local_folder_path(cls, value: str) -> str:
+        return ensure_relative_path(value, "local_folder_path")
 
 class MatchResponse(BaseModel):
     id: int
@@ -202,9 +221,10 @@ async def get_provider(
 
 @router.get("/search", response_model=SearchMatchesResponse)
 async def search_match_candidates(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=1, max_length=MAX_SEARCH_QUERY_LENGTH),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
+    page: int = Query(1, ge=1, le=1000),
     provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist|all)$"),
     db: AsyncSession = Depends(get_db),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
@@ -214,6 +234,11 @@ async def search_match_candidates(
     current_key: str = Depends(get_current_api_key)
 ):
     """Search one provider or all enabled providers for match candidates."""
+    try:
+        ensure_non_blank(q, "q")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
     if provider == "all":
         enabled_providers = await load_enabled_providers(db)
         results = await search_all_providers(
@@ -261,7 +286,7 @@ async def search_match_candidates(
 
 @router.get("", response_model=List[MatchResponse])
 async def list_matches(
-    source_id: Optional[int] = Query(None),
+    source_id: Optional[int] = Query(None, ge=1, le=MAX_ID),
     media_type: Optional[str] = Query(None, pattern="^(movie|tv)$"),
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
@@ -337,7 +362,7 @@ async def create_match(
 
 @router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_match(
-    match_id: int,
+    match_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
@@ -358,13 +383,17 @@ async def delete_match(
 @router.post("/unmatch", status_code=status.HTTP_204_NO_CONTENT)
 async def unmatch_by_folder(
     background_tasks: BackgroundTasks,
-    source_id: int = Query(...),
+    source_id: int = Query(..., ge=1, le=MAX_ID),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
-    local_folder_path: str = Query(...),
+    local_folder_path: str = Query(..., min_length=1, max_length=MAX_FOLDER_PATH_LENGTH),
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
     """Unmatch by folder path (convenience endpoint)."""
+    try:
+        ensure_relative_path(local_folder_path, "local_folder_path")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     result = await db.execute(
         delete(ManualMatch).where(
             ManualMatch.source_id == source_id,

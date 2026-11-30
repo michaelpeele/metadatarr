@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import List, Optional
 
 from app.core.config import settings as app_settings
 from app.core.crypto import decrypt_provider_key, encrypt_provider_key
 from app.core.database import get_db
 from app.core.security import get_current_api_key
+from app.core.validation import MAX_API_KEY_LENGTH, ensure_non_blank
 from app.models import Setting
 from app.services.cache_refresh import (
     default_config as cache_refresh_defaults,
@@ -48,10 +49,10 @@ class SettingsResponse(BaseModel):
     cache_refresh_failure_cooldown_minutes: int = 60
 
 class SettingsUpdate(BaseModel):
-    tmdb_api_key: Optional[str] = Field(None, min_length=1)
-    tvdb_api_key: Optional[str] = Field(None, min_length=1)
-    omdb_api_key: Optional[str] = Field(None, min_length=1)
-    anilist_api_key: Optional[str] = Field(None, min_length=1)
+    tmdb_api_key: Optional[str] = Field(None, min_length=1, max_length=MAX_API_KEY_LENGTH)
+    tvdb_api_key: Optional[str] = Field(None, min_length=1, max_length=MAX_API_KEY_LENGTH)
+    omdb_api_key: Optional[str] = Field(None, min_length=1, max_length=MAX_API_KEY_LENGTH)
+    anilist_api_key: Optional[str] = Field(None, min_length=1, max_length=MAX_API_KEY_LENGTH)
     enabled_providers: Optional[List[str]] = None
     cache_ttl_days: Optional[int] = Field(None, ge=1, le=365)
     image_cache_enabled: Optional[bool] = None
@@ -62,6 +63,23 @@ class SettingsUpdate(BaseModel):
     cache_refresh_interval_minutes: Optional[int] = Field(None, ge=1, le=10080)
     cache_refresh_max_entries: Optional[int] = Field(None, ge=1, le=500)
     cache_refresh_failure_cooldown_minutes: Optional[int] = Field(None, ge=1, le=10080)
+
+    @field_validator("tmdb_api_key", "tvdb_api_key", "omdb_api_key", "anilist_api_key")
+    @classmethod
+    def validate_provider_keys(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return ensure_non_blank(value, "api_key")
+
+    @field_validator("enabled_providers")
+    @classmethod
+    def validate_enabled_providers(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+        if value is None:
+            return None
+        for provider in value:
+            if provider not in PROVIDER_ORDER:
+                raise ValueError(f"Unknown enabled provider: {provider}")
+        return value
 
     @model_validator(mode="after")
     def validate_refresh_window(self):

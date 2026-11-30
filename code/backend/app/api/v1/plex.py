@@ -1,11 +1,16 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Path
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import get_current_api_key
+from app.core.validation import (
+    MAX_PIN_ID_LENGTH,
+    MAX_SERVER_ID_LENGTH,
+    ensure_non_blank,
+)
 from app.services.plex import PlexService
 
 router = APIRouter()
@@ -42,7 +47,12 @@ class PlexServersResponse(BaseModel):
 
 
 class PlexSelectServerRequest(BaseModel):
-    server_id: str = Field(min_length=1)
+    server_id: str = Field(min_length=1, max_length=MAX_SERVER_ID_LENGTH)
+
+    @field_validator("server_id")
+    @classmethod
+    def validate_server_id(cls, value: str) -> str:
+        return ensure_non_blank(value, "server_id")
 
 
 class PlexSelectServerResponse(BaseModel):
@@ -81,7 +91,7 @@ async def start_plex_oauth(
 
 @router.get("/oauth/poll/{pin_id}", response_model=PlexOAuthPollResponse)
 async def poll_plex_oauth(
-    pin_id: str,
+    pin_id: Annotated[str, Path(min_length=1, max_length=MAX_PIN_ID_LENGTH, pattern="^[A-Za-z0-9_-]+$")],
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key),
 ):

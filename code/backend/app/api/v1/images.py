@@ -8,16 +8,15 @@ from pathlib import Path as FilePath
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.core.config import settings
+from app.core.validation import (
+    MAX_IMAGE_PATH_LENGTH,
+    VALID_IMAGE_SIZES,
+    is_valid_image_size,
+    normalize_image_path,
+)
 from app.services.metadata import CacheService, TMDB_IMAGE_BASE_URL
 
 router = APIRouter()
-
-# Valid TMDB image sizes
-VALID_SIZES = {
-    "w92", "w154", "w185", "w342", "w500", "w780", "original",  # Posters
-    "w300", "w1280",  # Backdrops
-    "h632"  # Logos
-}
 
 async def download_image(image_path: str, size: str) -> tuple[bytes, str]:
     """Download image from TMDB."""
@@ -33,7 +32,7 @@ async def download_image(image_path: str, size: str) -> tuple[bytes, str]:
 @router.get("/{size}/{image_path:path}")
 async def get_image(
     size: str = Path(..., description="Image size (w92, w154, w185, w342, w500, w780, original)"),
-    image_path: str = Path(..., description="TMDB image path (e.g., /xBHvZcjRiWyobQ9kxBhO6B2dtRI.jpg)"),
+    image_path: str = Path(..., min_length=1, max_length=MAX_IMAGE_PATH_LENGTH, description="TMDB image path (e.g., /xBHvZcjRiWyobQ9kxBhO6B2dtRI.jpg)"),
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
@@ -42,13 +41,15 @@ async def get_image(
     
     Example: GET /v1/images/w500/xBHvZcjRiWyobQ9kxBhO6B2dtRI.jpg
     """
-    if size not in VALID_SIZES:
-        raise HTTPException(status_code=400, detail=f"Invalid size. Valid sizes: {', '.join(VALID_SIZES)}")
-    
-    # Ensure image_path starts with /
-    if not image_path.startswith("/"):
-        image_path = f"/{image_path}"
-    
+    if not is_valid_image_size(size):
+        raise HTTPException(status_code=422, detail=f"Invalid size. Valid sizes: {', '.join(sorted(VALID_IMAGE_SIZES))}")
+
+    try:
+        image_path = normalize_image_path(image_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
     cache_service = CacheService(db)
     
     # Check cache first

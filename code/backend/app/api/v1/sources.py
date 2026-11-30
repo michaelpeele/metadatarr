@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel, Field
-from typing import List, Optional
+from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, List, Optional
 from datetime import datetime
 from pathlib import Path as FilePath
 import re
@@ -11,6 +11,11 @@ import os
 
 from app.core.database import get_db
 from app.core.security import get_current_api_key
+from app.core.validation import (
+    MAX_FOLDER_PATH_LENGTH,
+    MAX_ID,
+    ensure_non_blank,
+)
 from app.models import RegisteredSource, ManualMatch
 
 router = APIRouter()
@@ -18,17 +23,50 @@ router = APIRouter()
 class SourceBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     source_type: str = Field(..., pattern="^(curatarr|splitarr|manual|plex)$")
-    base_path: str = Field(..., min_length=1)
-    host_path: Optional[str] = None
+    base_path: str = Field(..., min_length=1, max_length=MAX_FOLDER_PATH_LENGTH)
+    host_path: Optional[str] = Field(None, max_length=MAX_FOLDER_PATH_LENGTH)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return ensure_non_blank(value, "name")
+
+    @field_validator("base_path")
+    @classmethod
+    def validate_base_path(cls, value: str) -> str:
+        return ensure_non_blank(value, "base_path")
+
 
 class SourceCreate(SourceBase):
     pass
 
+
 class SourceUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=200)
-    base_path: Optional[str] = None
-    host_path: Optional[str] = None
+    base_path: Optional[str] = Field(None, min_length=1, max_length=MAX_FOLDER_PATH_LENGTH)
+    host_path: Optional[str] = Field(None, min_length=1, max_length=MAX_FOLDER_PATH_LENGTH)
     is_active: Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return ensure_non_blank(value, "name")
+
+    @field_validator("base_path")
+    @classmethod
+    def validate_base_path(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return ensure_non_blank(value, "base_path")
+
+    @field_validator("host_path")
+    @classmethod
+    def validate_host_path(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return ensure_non_blank(value, "host_path")
 
 class SourceResponse(SourceBase):
     id: int
@@ -98,7 +136,7 @@ async def list_sources(
 
 @router.get("/{source_id}", response_model=SourceDetailResponse)
 async def get_source(
-    source_id: int,
+    source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
@@ -119,7 +157,7 @@ async def get_source(
 
 @router.patch("/{source_id}", response_model=SourceResponse)
 async def update_source(
-    source_id: int,
+    source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     source_update: SourceUpdate,
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
@@ -269,7 +307,7 @@ async def scan_source_items(
 
 @router.get("/{source_id}/items", response_model=SourceItemsResponse)
 async def list_source_items(
-    source_id: int,
+    source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     media_type: str = Query("movie", pattern="^(movie|tv|all)$"),
     filter: str = Query("all", pattern="^(all|matched|unmatched)$"),
     db: AsyncSession = Depends(get_db),
@@ -283,7 +321,7 @@ async def list_source_items(
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_source(
-    source_id: int,
+    source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
