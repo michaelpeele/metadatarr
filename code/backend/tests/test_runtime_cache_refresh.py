@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
@@ -418,6 +419,64 @@ def test_cache_refresh_api_contract_and_router_registration():
         assert field in settings_source
     assert "CACHE_REFRESH_ENABLED" in config_source
     assert "CACHE_REFRESH_MAX_ENTRIES" in config_source
+
+
+def test_scheduled_cycle_refreshes_with_real_provider_resolution(run_db, monkeypatch):
+    """With no overrides, the background tick resolves real providers and refreshes."""
+    from app.api.v1 import metadata as metadata_api
+
+    class _FakeProvider:
+        provider = "tmdb"
+
+        async def get_details(self, tmdb_id, media_type):
+            return {"tmdb_id": tmdb_id, "title": "Scheduled title"}
+
+        async def get_images(self, tmdb_id, media_type):
+            return {"posters": [{"file_path": "/scheduled.jpg"}]}
+
+    fake = _FakeProvider()
+
+    async def fake_tmdb(*args, **kwargs):
+        return fake
+
+    async def unavailable(*args, **kwargs):
+        raise HTTPException(status_code=503, detail="not configured")
+
+    app.dependency_overrides.clear()
+    monkeypatch.setattr(metadata_api, "get_tmdb_provider", fake_tmdb)
+    monkeypatch.setattr(metadata_api, "get_tvdb_provider", unavailable)
+    monkeypatch.setattr(metadata_api, "get_omdb_provider", unavailable)
+
+    old_expiry = datetime.utcnow() + timedelta(minutes=20)
+
+    async def seed(db):
+        _seed(db, [("movie", 202, "tmdb")], old_expiry)
+        await db.commit()
+
+    run_db(seed)
+
+    status = asyncio.run(cache_refresh.run_scheduled_cycle())
+    assert status is not None
+    assert status["state"] == "completed"
+    assert status["phase"] == "complete"
+    assert status["total"] == 1
+    assert status["refreshed"] == 1
+    assert status["failed"] == 0
+    assert status["last_error"] is None
+
+    raw_json, new_expiry = _cached_row(run_db, 202)
+    payload = json.loads(raw_json)
+    assert payload["title"] == "Scheduled title"
+    assert payload["images"] == {"posters": [{"file_path": "/scheduled.jpg"}]}
+    assert payload["provider"] == "tmdb"
+    assert new_expiry > old_expiry + timedelta(days=1)
+
+    count, window_started, _, attempt, refreshed_at = _access_rows(run_db)[202]
+    assert count == 1
+    assert window_started > datetime.utcnow() - timedelta(minutes=5)
+    assert attempt is None
+    assert refreshed_at is not None
+    assert _setting(run_db, cache_refresh.RUNNING_KEY) == "0"
 
 
 def test_scheduled_cycle_defers_without_touching_bulk_import_state(run_db):

@@ -303,24 +303,46 @@ async def select_refresh_candidates(
 
 
 async def build_provider_map() -> ProviderMap:
-    """Resolve providers from dependency overrides (the scheduler has no request).
+    """Resolve providers for the scheduler, preferring dependency overrides.
 
-    Only explicitly configured/overridden providers are used. No network call is
-    made while the scheduler starts; provider resolution happens at tick time.
+    Tests populate ``app.dependency_overrides`` with in-memory stubs; those are
+    still honoured first. In production there is no request and no override, so
+    each provider is resolved from the real metadata API getters using a fresh
+    session. A provider whose key is not configured (HTTPException 503) or that
+    fails to resolve is skipped without logging or persisting error details.
+    No network call is made here; resolution happens at tick time.
     """
+    from fastapi import HTTPException
+
     from app.api.v1 import metadata as metadata_api
     from app.main import app
 
     providers: ProviderMap = {}
     for name in PROVIDER_ORDER:
         getter = getattr(metadata_api, f"get_{name}_provider", None)
-        override = app.dependency_overrides.get(getter)
-        if override is None:
+        if getter is None:
             continue
+
+        override = app.dependency_overrides.get(getter)
+        if override is not None:
+            try:
+                providers[name] = await override()
+            except Exception:
+                # An unavailable provider is skipped without exposing its error.
+                continue
+            continue
+
         try:
-            providers[name] = await override()
+            if name == "tmdb":
+                providers[name] = await getter()
+            else:
+                async with async_session_maker() as db:
+                    providers[name] = await getter(db)
+        except HTTPException:
+            # 503 (key not configured) or any HTTP error: skip quietly.
+            continue
         except Exception:
-            # An unavailable provider is skipped without exposing its error.
+            # Resolution failure must never leak keys or exception text.
             continue
     return providers
 
