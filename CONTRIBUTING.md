@@ -71,6 +71,14 @@ Focused root scripts: `npm run test:plan-links`, `npm run test:backend-contract`
 
 Full `npm test` is the final gate. Backend dev requirements live in [requirements-dev.txt](code/backend/requirements-dev.txt).
 
+## Versioning and releases
+
+Root `package.json` is the authoritative version source. Versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) and tags use the form
+`vX.Y.Z`. Releases update [CHANGELOG.md](CHANGELOG.md) and run
+`npm run test:versioning`. See [docs/VERSIONING.md](docs/VERSIONING.md) for the
+full policy.
+
 ## Security reporting
 
 Report vulnerabilities privately through the GitHub Security tab. See [SECURITY.md](SECURITY.md). Keep vulnerability details out of public issues.

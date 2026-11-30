@@ -77,7 +77,7 @@ Core proxy/cache with UI and auth.
 - [ ] Issue templates
 - [ ] CI/CD (GitHub Actions: lint, test, Docker build)
 - [ ] License selection
-- [ ] Versioning strategy (semver)
+- [x] Versioning strategy (semver)
 - [ ] Release tagging
 
 ---

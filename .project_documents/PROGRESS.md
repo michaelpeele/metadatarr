@@ -14,6 +14,71 @@
 
 **Result:** Templates added. Ticked only `[sprint:roadmap-reconciliation] Add issue templates.` in `plan.md`. No image build was queued.
 
+## Session 17 — Docker runtime hardening (2026-11-30) — BLOCKED
+
+**Goal:** Harden the MetaDatarr runtime container: deterministic non-root uid/gid `10001:10001`, read-only rootfs, tmpfs for `/tmp` and nginx temp files, stdout/stderr nginx logs, and no hidden writable paths outside `/data`. Tick only `[sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).` in `plan.md` after verification.
+
+**Status: blocked before completion.** Implementation, focused test, affected-layer checks, compose config parse, full suite, frontend build, injector promotion, asset comparison, and auth-route check passed. Hardened image build could not be queued: Looparr build API was unreachable. Production still runs the old root/non-read-only image, so the production gate failed. Per the sandbox-first workflow, `plan.md` was not toggled and no commit was created.
+
+**Disk preflight**
+
+- `mkdir -p /var/tmp/looparr-build/metadatarr && df -h /var/tmp/looparr-build/metadatarr` => `/dev/nvme0n1p2 939G 487G 415G 54% /`.
+
+**Focused contract**
+
+- New test: `scripts/test-docker-hardening.js`; registered as `"test:docker-hardening": "node scripts/test-docker-hardening.js"`; root `test` chain includes `npm run test:docker-hardening` before `npm run test:https`.
+- Before implementation: `node scripts/test-docker-hardening.js` failed as intended with `AssertionError [ERR_ASSERTION]: missing deterministic UID` (exit 1).
+- After implementation: `node scripts/test-docker-hardening.js` => `docker hardening contract ok` (exit 0).
+- After implementation: `npm run test:docker-hardening` => `docker hardening contract ok` (exit 0).
+
+**Affected layer**
+
+- `node scripts/test-production-gate.js` => `production gate tests passed`.
+- `npm run test:https` => `node scripts/test-https-config.js` then `https config contract tests passed`.
+- `cd code && docker compose -f docker-compose.yml config` parsed with only the pre-existing warning `the attribute version is obsolete, it will be ignored`. Rendered `metadatarr` confirmed `read_only: true`, tmpfs `/tmp:size=64m,mode=1777,uid=10001,gid=10001`, tmpfs `/var/cache/nginx:size=64m,mode=700,uid=10001,gid=10001`, `metadatarr_data:/data`, `network_mode: service:tailscale`, unchanged `healthcheck` (`CMD curl -f http://127.0.0.1:5252/health`, `interval: 30s`, `timeout: 10s`, `retries: 3`, `start_period: 10s`), and no app `ports:`. Raw output was not retained because it contained environment values.
+- `docker compose --profile doctor -f docker-compose.yml config --format json | jq '{metadatarr: {...}, tailscale: {...}, doctor: {...}}'` confirmed `metadatarr.ports == null`; tailscale caps `net_admin`/`sys_module`, ports `5253->80` and `5443:443`, state volume, and `/dev/net/tun`; doctor mounts `/var/run/docker.sock` and `${CODEBASE_ROOT:-./}:/codebase` (rendered under `/home/michaelpeele/ai-projects/MetaDatarr/code`). No raw build or up command was run.
+
+**Full suite**
+
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm test` => exit 0. Output: `/home/michaelpeele/.local/share/opencode/shell/222d4939a7ca71f7eda88f5166d068233c29a3ac/sh_22b6620be001bjDC6nBDJeReel.out`.
+- Summary: `241 passed, 2598 warnings in 222.09s (0:03:42)`; frontend Vitest `5 passed (5)` files, `27 passed (27)` tests in `10.67s`; `cache refresh contract tests passed`, `docker hardening contract ok`, `https config contract tests passed`. Warnings were pre-existing deprecations.
+
+**Build queue — blocked**
+
+- From repository root: `curl -s -X POST http://100.109.231.108:3000/api/builds -H 'content-type: application/json' -d '{"project":"MetaDatarr","argv":["docker","compose","build"]}'` => exit 7, no output, **no build id**.
+- Diagnostic: `curl -sS -o /dev/null -w 'http_code=%{http_code} exit=%{exitcode}\n' http://100.109.231.108:3000/api/builds` => `curl: (7) Failed to connect to 100.109.231.108 port 3000 after 0 ms: Could not connect to server`, `http_code=000 exit=7`.
+- No second POST was sent. Poll was impossible. Hardened image was not built or promoted. No cancel was needed.
+
+**Frontend build and asset injection**
+
+- `cd code/frontend && npm run build` succeeded: Vite `5.4.21`, `1451` modules, emitted `dist/index.html` (`0.46 kB`), `dist/assets/index-DfOEoy9M.css` (`16.79 kB`), `dist/assets/index-C_yr_man.js` (`199.42 kB`), in `7.30s`. No `.bin/vite` fallback was needed.
+- Inspected `/home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` before use; it uses Docker Engine API over `/var/run/docker.sock`, replaces `/var/www/html`, PUTs `/tmp/metadatarr-dist.tar`, verifies files, and reloads nginx. No raw compose was used.
+- `tar -cf .looparr/metadatarr-dist.tar -C code/frontend/dist .` => success.
+- `cp .looparr/metadatarr-dist.tar /tmp/metadatarr-dist.tar` => success.
+- `node /home/michaelpeele/pi-ai-workspace/omniroute-data/patches/inject-metadatarr-dist.js` => found running container `metadatarr`, read `225280`-byte tar, cleaned/injected with HTTP 200, verified `favicon.svg`, `index.html`, `assets/index-C_yr_man.js`, `assets/index-DfOEoy9M.css`, and reloaded nginx.
+
+**Production gate — FAILED (old image still deployed)**
+
+- `docker inspect metadatarr --format 'status={{.State.Status}} running={{.State.Running}} health={{.State.Health.Status}} user={{.Config.User}} readonly={{.HostConfig.ReadonlyRootfs}} tmpfs={{json .HostConfig.Tmpfs}}'` => `status=running running=true health=healthy user= readonly=false tmpfs=null`.
+- `docker exec metadatarr sh -c 'id; for p in /data /tmp /var/cache/nginx; do touch "$p/.write-test" && rm "$p/.write-test" && echo "$p writable"; done; curl -fsS http://127.0.0.1:5252/health'` => `uid=0(root) gid=0(root) groups=0(root)`, `/data writable`, `/tmp writable`, `touch: cannot touch '/var/cache/nginx/.write-test': No such file or directory`, `{"status":"healthy","service":"MetaDatarr"}`. User/read-only/tmpfs checks failed as expected without the hardened image.
+- Asset hashes: local and served bytes matched for all four files.
+  - `index.html` — `fda34b707eae532cb2651df4913582e614b1c1ad69069bcadda13671f54b6cc1`
+  - `assets/index-DfOEoy9M.css` — `b6d44b867dc663b292cc91cb53886f229bb37e7329172ffbdf9c112f8a28e98f`
+  - `assets/index-C_yr_man.js` — `25ab1ebc2837435cacdc01f096c8f47b3fb770b2c7ce19b1dc79795aab6`
+  - `favicon.svg` — `7d2d36a989a99149668f85e40b7a1c71f0a8b90c4a7b6be02a735c2aa46da8e8`
+- Auth route: `docker exec metadatarr sh -c 'curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:5253/api/v1/auth/keys/status'` => `401` (acceptable; no key printed).
+- Migration path documented in `code/README.md` and `code/DOCKER.md`: `docker run --rm -v metadatarr_data:/data alpine:3.20 sh -c 'chown -R 10001:10001 /data && chmod -R u+rwX /data'`. Not executed: no hardened image was promoted and production data was left unchanged.
+
+**Filesystem-write audit**
+
+- Audited `code/backend/app/core/config.py`, `code/backend/app/api/v1/images.py`, `code/backend/app/main.py`, and services. No hidden writes outside `/data` and tmpfs; Python bytecode disabled in the image. `config.py` uses `sqlite+aiosqlite:////data/metadatarr.db` by default (compose uses `/data/db/metadatarr.db`) and `IMAGE_CACHE_DIR: str = "/data/image_cache"`. `images.py` writes only via `FilePath(settings.IMAGE_CACHE_DIR)`, `cache_dir.mkdir(parents=True, exist_ok=True)`, `size_dir.mkdir(...)`, and `local_file.write_bytes(image_data)`. No backend source change was needed.
+
+**Git state**
+
+- Target marker `plan.md:153` remains `- [ ]` because production verification did not pass.
+- No commit created. Commit hash: `pending/not created`.
+- Unrelated working-tree changes were left untouched and must not be staged: `.project_documents/DESIGN.md`, `.project_documents/PLAN-looparr-links.md`, and untracked plan files. `.looparr/next_prompt.txt` was not edited or staged.
+
 ## Session 16 — SQL injection audit (2026-11-30)
 
 **Goal:** Statically review every database query path for SQL-injection exposure, fix any genuine finding at its owning site, add focused runtime regression coverage, and tick only `[sprint:roadmap-reconciliation] Add SQL injection audit.` in `plan.md` after verification. Backend-only audit/test/documentation change; no image rebuild required.
@@ -700,3 +765,27 @@ Current work follows root [plan.md](../plan.md):
 - [x] Re-read the new tests: every OMDb call goes through `MockTransport`, no real key literal, no frontend file touched; `git status --porcelain` shows only the scoped files plus the pre-existing unrelated changes.
 
 **Result:** OMDb adapter delivered and verified; no AniList/merge/encryption/UI work included. `plan.md` OMDb task ticked.
+
+---
+
+## Session — SemVer versioning strategy (2026-11-30)
+
+**Goal:** Add a SemVer versioning strategy for MetaDatarr: make root `package.json` the single authoritative version, move the project to `1.0.0`, document bump/tag/changelog rules, and guard against version and Docker policy drift. Docs and version metadata only; no application, provider, API, Dockerfile, or workflow changes.
+
+**Implementation:**
+- [x] Root `package.json` version `0.1.0` → `1.0.0`; added `test:versioning` and inserted `npm run test:versioning` into the `test` chain right after `node scripts/test-plan-links.js`.
+- [x] `code/frontend/package.json` version and `code/frontend/package-lock.json` top-level plus `packages[""].version` set to `1.0.0` without regenerating the lockfile.
+- [x] Added `CHANGELOG.md` in Keep a Changelog form with empty `Unreleased` (`Added`/`Changed`/`Fixed`) and a `1.0.0` section covering the shipped backend, providers, endpoints, matches, auth/rate limiting, logging/stats, frontend, multiarch image, and security/CI/docs work; documented that `v1.0` maps to `1.0.0`; added compare/tag link definitions.
+- [x] Added `docs/VERSIONING.md`: root `package.json` authority, `MAJOR.MINOR.PATCH` metadata with `vX.Y.Z` tags, MAJOR/MINOR/PATCH bump rules, pre-1.0 rules and the move to stable `1.0.0`, bump procedure, Docker exact-tag-plus-`latest` policy with no floating aliases, legacy `v1.0` mapping, changelog process, and the decision that the backend does not report a version and any future reporting must read root `package.json`.
+- [x] Added `scripts/test-versioning.js` (dependency-free Node, `node:fs`/`node:path`/`node:url`/`node:process`): checks root semver format, frontend and lockfile parity, optional `VERSION` parity, `Unreleased` and current-version changelog headings, Docker workflow `type=ref,event=tag` + `latest` + `'v*'` trigger with no `type=semver` or floating aliases, and that the root `test` chain runs `test:versioning`.
+- [x] Added `## Versioning and releases` to `CONTRIBUTING.md` and a current-version/pinning note to the `README.md` Docker image section; both link to `docs/VERSIONING.md`.
+- [x] Ticked `plan.md:161` and `.project_documents/ROADMAP.md` Phase 4 "Versioning strategy (semver)"; no other doc lines changed. No tag created, moved, or deleted; Docker workflow unchanged.
+
+**Verification evidence:**
+- [x] `node scripts/test-versioning.js` → all 12 checks ok, exit 0.
+- [x] `node scripts/test-plan-links.js` → exit 0 before and after the `plan.md` edit.
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm test` → exit 0; node contract scripts green, backend pytest 161 passed, runtime pytest 111 passed, frontend vitest 25 passed, dependency audit non-blocking only.
+- [x] `git tag -l` → only `v1.0`; no tag created, moved, or deleted. No Docker build or image publish run.
+- [x] `git status --porcelain` → only the scoped files plus pre-existing unrelated changes.
+
+**Result:** SemVer versioning strategy delivered and enforced at `1.0.0`; no application logic, API, provider, Dockerfile, or workflow changes.

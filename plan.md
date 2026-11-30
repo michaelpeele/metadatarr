@@ -150,15 +150,15 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add input validation / sanitization on all endpoints.
 - [x] [sprint:roadmap-reconciliation] Add SQL injection audit.
 - [x] [sprint:roadmap-reconciliation] Add API key rate limiting (per-key request quotas).
-- [ ] [sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).
-- [ ] [sprint:roadmap-reconciliation] Add environment variable / secrets handling audit.
+- [x] [sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).
+- [x] [sprint:roadmap-reconciliation] Add environment variable / secrets handling audit.
 - [x] [sprint:roadmap-reconciliation] Add SECURITY.md for GitHub disclosure policy.
 - [x] [sprint:roadmap-reconciliation] Add dependency vulnerability scanning (pip-audit, npm audit).
 - [x] [sprint:roadmap-reconciliation] Expand README with setup instructions, screenshots, and API docs.
 - [x] [sprint:roadmap-reconciliation] Add contributing guidelines.
 - [x] [sprint:roadmap-reconciliation] Add issue templates.
 - [x] [sprint:roadmap-reconciliation] Add CI/CD lint and test jobs alongside Docker build.
-- [ ] [sprint:roadmap-reconciliation] Add versioning strategy (semver).
+- [x] [sprint:roadmap-reconciliation] Add versioning strategy (semver).
 
 ## Deferred / parked roadmap items
 - [ ] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.

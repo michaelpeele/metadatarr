@@ -22,6 +22,11 @@ docker tag ghcr.io/michaelpeele/metadatarr:v1.0 metadatarr:latest
 
 Package: [ghcr.io/michaelpeele/metadatarr](https://github.com/michaelpeele/metadatarr/pkgs/container/metadatarr)
 
+Current version: `1.0.0`. The project follows
+[SemVer](docs/VERSIONING.md) with root `package.json` as the authoritative
+version source. Pin a `vX.Y.Z` image tag for reproducible deployments; `latest`
+tracks the newest release. The historical `v1.0` tag maps to `1.0.0`.
+
 You can also build locally from `code/` instead of pulling the published image.
 
 ## Setup
