@@ -9,8 +9,7 @@ source folders and curating matches.
 
 ## Quickstart
 
-See [code/README.md](code/README.md) for setup, configuration, and Docker
-instructions.
+See [code/README.md](code/README.md) for the full setup guide and API reference.
 
 ## Docker image
 
@@ -18,9 +17,76 @@ Multiarch image (`linux/amd64`, `linux/arm64`) published to GHCR:
 
 ```
 docker pull ghcr.io/michaelpeele/metadatarr:v1.0
+docker tag ghcr.io/michaelpeele/metadatarr:v1.0 metadatarr:latest
 ```
 
 Package: [ghcr.io/michaelpeele/metadatarr](https://github.com/michaelpeele/metadatarr/pkgs/container/metadatarr)
+
+You can also build locally from `code/` instead of pulling the published image.
+
+## Setup
+
+1. Copy the tracked template to a local, ignored environment file:
+
+   ```
+   cp code/.env.example code/.env
+   ```
+
+2. Generate an initial bearer key and put it in `code/.env`:
+
+   ```
+   openssl rand -hex 32
+   ```
+
+   Use that value for `INITIAL_API_KEY`. The current compose file reads the
+   deprecated alias `METADATARR_INITIAL_API_KEY`, so set the alias to the same
+   value. If no key is configured, no key is seeded and the API is unusable.
+   MetaDatarr does **not** print the seeded key to its logs; save it yourself.
+
+3. Also set `TS_AUTHKEY`, an absolute `TS_DATA_DIR`, `WEB_PORT`, and an explicit
+   `CORS_ALLOWED_ORIGINS` allow-list in `code/.env`. See
+   [code/README.md](code/README.md) for the full variable list and Tailscale
+   serve configuration.
+
+4. Start the stack from `code/`:
+
+   ```
+   docker compose up -d
+   ```
+
+5. Open the Tailscale HTTPS hostname configured in
+   `code/tailscale-serve.example.json`, or `http://localhost:${WEB_PORT}` on the
+   Docker host, and enter the key at the setup screen. The backend (`5252`) and
+   frontend (`5253`) are internal; only the Tailscale sidecar publishes host
+   ports.
+
+## Screenshots
+
+![Setup screen](docs/images/setup.png)
+
+![Sources page](docs/images/sources.png)
+
+![Matches page](docs/images/matches.png)
+
+![Settings page](docs/images/settings.png)
+
+## API overview
+
+All `/api/v1/*` requests use `Authorization: Bearer <key>`. The public health
+check is `/health` (reachable through nginx as `/api/health`) and sits outside
+`/api/v1`.
+
+Main route groups:
+
+- `/api/v1/auth` — seed status, create, rotate, and revoke API keys
+- `/api/v1/sources` — register, list, inspect, update, delete, and browse source items
+- `/api/v1/metadata` and `/api/v1/matches` — search providers, fetch details/images, and manage manual matches
+- `/api/v1/settings` and `/api/v1/images` — provider keys, cache settings, and cached image proxy
+- `/api/v1/plex` — account linking, server discovery/selection, and rescans
+- `/api/v1/import`, `/api/v1/cache-refresh`, `/api/v1/request-log` — background jobs and retention
+
+Every method, query parameter, and request body is documented in
+[code/README.md](code/README.md).
 
 ## Dependency audit
 
