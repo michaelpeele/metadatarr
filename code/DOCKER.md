@@ -27,6 +27,7 @@ code/
 │   │   └── main.py            # FastAPI app + lifespan
 │   └── requirements.txt
 ├── frontend/                   # React UI (to be implemented)
+├── tailscale-serve.example.json # Repo-tracked Tailscale HTTPS template
 ├── tailscale-data/
 │   └── serve.json             # Tailscale HTTPS config
 ├── doctor/
@@ -80,6 +81,34 @@ code/
 4. **Access UI:**
    - Via Tailscale: `https://metadatarr.tail0307d.ts.net`
    - Local (if WEB_PORT mapped): `http://localhost:5253`
+
+## HTTPS Setup
+
+Tailscale is the supported HTTPS terminator and reverse proxy for MetaDatarr.
+The sidecar terminates TLS on `443` and proxies requests to nginx on
+`127.0.0.1:5253`. nginx stays HTTP-only on `5252` and `5253`, and the local HTTP
+flow and `5252` healthcheck stay unchanged. No new host ports are published.
+
+1. Set an absolute `TS_DATA_DIR` in `.env` before starting the stack.
+2. Copy the repo-tracked template to the runtime config:
+
+   ```bash
+   cp code/tailscale-serve.example.json "${TS_DATA_DIR}/serve.json"
+   ```
+
+3. Access the UI at `https://metadatarr.tail0307d.ts.net`.
+4. Keep `CORS_ALLOWED_ORIGINS=https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253`.
+   Local `http://localhost:5253` still works.
+
+Tailscale manages certificates under `${TS_DATA_DIR}/certs`. Never commit those
+certificates or `code/tailscale-data/`; both are runtime-only.
+
+Verify HTTPS:
+
+```bash
+curl -k -i https://metadatarr.tail0307d.ts.net/api/v1/auth/keys/status
+docker exec ts-metadatarr tailscale serve status
+```
 
 ## Environment Variables
 

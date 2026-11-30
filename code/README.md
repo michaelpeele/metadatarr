@@ -43,6 +43,27 @@ Centralized metadata cache service for the *arr ecosystem. Provides poster image
 - **Tailscale sidecar:** HTTPS termination via port 443
 - **Network mode:** Shares network stack with Tailscale container
 
+## HTTPS Setup
+
+Tailscale is the supported HTTPS terminator and reverse proxy. It terminates TLS on `443` and proxies to nginx on `127.0.0.1:5253`. nginx stays HTTP-only on `5252` and `5253`; no new host ports are published.
+
+1. Set `TS_DATA_DIR` in `.env` to an absolute host path (default: `code/tailscale-data`).
+2. Copy the repo-tracked template to the runtime config after setting `TS_DATA_DIR`:
+   ```bash
+   cp code/tailscale-serve.example.json "${TS_DATA_DIR}/serve.json"
+   ```
+3. Start the stack and access `https://metadatarr.tail0307d.ts.net`.
+4. Keep `CORS_ALLOWED_ORIGINS=https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253` so the HTTPS origin is allowed. Local `http://localhost:5253` still works when published.
+
+Tailscale manages certificates under `${TS_DATA_DIR}/certs`. Never commit those certs or `code/tailscale-data/`; both are runtime-only state.
+
+Verify HTTPS and the active serve config:
+
+```bash
+curl -k -i https://metadatarr.tail0307d.ts.net/api/v1/auth/keys/status
+docker exec ts-metadatarr tailscale serve status
+```
+
 ## API Usage
 
 All API requests require the `Authorization: Bearer <api_key>` header.
@@ -241,7 +262,7 @@ Set `CODEBASE_ROOT` in `.env` to mount your local codebase.
 - Rotate keys via `POST /v1/auth/keys/rotate`
 - Revoke keys via `DELETE /v1/auth/keys`
 - Provider API keys saved in Settings (`tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, `anilist_api_key`) are encrypted at rest with Fernet. Set `PROVIDER_KEY_ENCRYPTION_KEY` in the backend environment to a Fernet key, for example generated with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Writes fail if the key is missing or invalid; never remove or change it after keys are saved (rotation is not supported). Keys remain masked in `GET /settings` and decrypt transparently when providers are constructed.
-- CORS uses an explicit allow-list via `CORS_ALLOWED_ORIGINS` (comma-separated origins) rather than the `*` wildcard, and credentials are supported for those origins. The default allows local development (`http://localhost:5253`, `http://127.0.0.1:5253`); the packaged same-origin UI served by nginx is unaffected. Setting the variable to an empty value fails closed and refuses to start.
+- CORS uses an explicit allow-list via `CORS_ALLOWED_ORIGINS` (comma-separated origins) rather than the `*` wildcard, and credentials are supported for those origins. The default allows the Tailscale HTTPS origin (`https://metadatarr.tail0307d.ts.net`) and local development (`http://localhost:5253`, `http://127.0.0.1:5253`); the packaged same-origin UI served by nginx is unaffected. Setting the variable to an empty value fails closed and refuses to start.
 
 ## Request logging & retention
 

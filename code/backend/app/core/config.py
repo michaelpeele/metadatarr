@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     INITIAL_API_KEY: Optional[str] = None
 
     # CORS: explicit, comma-separated allow-list of origins (wildcard is not used)
-    CORS_ALLOWED_ORIGINS: str = "http://localhost:5253,http://127.0.0.1:5253"
+    CORS_ALLOWED_ORIGINS: str = "https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253"
 
     # Plex
     PLEX_TOKEN_ENCRYPTION_KEY: Optional[str] = None
