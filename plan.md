@@ -144,7 +144,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add bulk metadata import (pre-cache entire library).
 - [x] [sprint:roadmap-reconciliation] Add background cache refresh for frequently-accessed entries.
 - [x] [sprint:roadmap-reconciliation] Add request log retention / rotation.
-- [ ] [sprint:roadmap-reconciliation] Add CORS lockdown (explicit allowed origins).
+- [x] [sprint:roadmap-reconciliation] Add CORS lockdown (explicit allowed origins).
 - [ ] [sprint:roadmap-reconciliation] Add rate limiting on API endpoints.
 - [ ] [sprint:roadmap-reconciliation] Add HTTPS support (TLS termination or reverse proxy config).
 - [ ] [sprint:roadmap-reconciliation] Add input validation / sanitization on all endpoints.

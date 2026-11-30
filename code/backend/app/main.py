@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.database import init_db, engine
 from app.api.v1 import api_router
 from app.services.auth import AuthService
+from app.services.request_log import RequestLogMiddleware
 import logging
 
 logger = logging.getLogger(__name__)
@@ -45,11 +46,18 @@ async def lifespan(app: FastAPI):
 
     # Start after init_db without awaiting a refresh cycle or any network call.
     from app.services.cache_refresh import start_scheduler, stop_scheduler
+    from app.services import request_log
     start_scheduler(app)
+    try:
+        await request_log.run_startup_purge()
+    except Exception as exc:
+        logger.warning("Request log startup purge failed (%s)", type(exc).__name__)
+    request_log.start_request_log_sweeper(app)
     try:
         yield
     finally:
-        # Shutdown: cancel/await the loop before the engine is disposed.
+        # Shutdown: cancel/await the loops before the engine is disposed.
+        await request_log.stop_request_log_sweeper(app)
         await stop_scheduler(app)
         await engine.dispose()
 
@@ -59,14 +67,27 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS for local development / UI access
+def _parse_cors_origins(raw: str) -> list[str]:
+    origins = [origin.strip() for origin in raw.split(",")]
+    origins = [origin for origin in origins if origin]
+    if not origins:
+        raise ValueError(
+            "CORS_ALLOWED_ORIGINS is empty; refusing to start with an empty allow-list "
+            "(wildcard '*' is not permitted)."
+        )
+    return origins
+
+# CORS for local development / UI access, restricted to explicit allowed origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_parse_cors_origins(settings.CORS_ALLOWED_ORIGINS),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Request logging is fail-open: a logging failure never turns a request into a 500.
+app.add_middleware(RequestLogMiddleware)
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
 

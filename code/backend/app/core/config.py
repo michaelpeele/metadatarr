@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     # Auth
     INITIAL_API_KEY: Optional[str] = None
 
+    # CORS: explicit, comma-separated allow-list of origins (wildcard is not used)
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5253,http://127.0.0.1:5253"
+
     # Plex
     PLEX_TOKEN_ENCRYPTION_KEY: Optional[str] = None
 
@@ -40,6 +43,13 @@ class Settings(BaseSettings):
     CACHE_REFRESH_INTERVAL_MINUTES: int = Field(default=15, ge=1, le=10080)
     CACHE_REFRESH_MAX_ENTRIES: int = Field(default=25, ge=1, le=500)
     CACHE_REFRESH_FAILURE_COOLDOWN_MINUTES: int = Field(default=60, ge=1, le=10080)
+
+    # Request log retention / rotation
+    REQUEST_LOG_ENABLED: bool = True
+    REQUEST_LOG_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
+    REQUEST_LOG_MAX_ROWS: int = Field(default=100000, ge=1000, le=10000000)
+    REQUEST_LOG_SWEEP_INTERVAL_MINUTES: int = Field(default=60, ge=1, le=10080)
+    REQUEST_LOG_BATCH_SIZE: int = Field(default=1000, ge=100, le=10000)
 
     @model_validator(mode="after")
     def _validate_cache_refresh_window(self):

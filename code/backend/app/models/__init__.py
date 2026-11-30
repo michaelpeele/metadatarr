@@ -67,6 +67,25 @@ class CachedMetadataAccess(Base):
     )
 
 
+class RequestLog(Base):
+    """One row per handled request, used for stats and retention/rotation."""
+
+    __tablename__ = "request_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    method = Column(String(10), nullable=False)
+    path = Column(String(500), nullable=False)  # path only, never the query string
+    status_code = Column(Integer, nullable=False)
+    latency_ms = Column(Integer, nullable=True)
+    api_key_id = Column(Integer, ForeignKey('api_keys.id'), nullable=True)
+    client_host = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_request_log_created_at', 'created_at'),
+    )
+
+
 class CachedImage(Base):
     __tablename__ = "cached_images"
     

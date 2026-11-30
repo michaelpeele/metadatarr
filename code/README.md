@@ -241,6 +241,19 @@ Set `CODEBASE_ROOT` in `.env` to mount your local codebase.
 - Rotate keys via `POST /v1/auth/keys/rotate`
 - Revoke keys via `DELETE /v1/auth/keys`
 - Provider API keys saved in Settings (`tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, `anilist_api_key`) are encrypted at rest with Fernet. Set `PROVIDER_KEY_ENCRYPTION_KEY` in the backend environment to a Fernet key, for example generated with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Writes fail if the key is missing or invalid; never remove or change it after keys are saved (rotation is not supported). Keys remain masked in `GET /settings` and decrypt transparently when providers are constructed.
+- CORS uses an explicit allow-list via `CORS_ALLOWED_ORIGINS` (comma-separated origins) rather than the `*` wildcard, and credentials are supported for those origins. The default allows local development (`http://localhost:5253`, `http://127.0.0.1:5253`); the packaged same-origin UI served by nginx is unaffected. Setting the variable to an empty value fails closed and refuses to start.
+
+## Request logging & retention
+
+Each handled request writes one `request_log` row: method, path (no query
+string), status code, latency, client host, and the API key id when available.
+Raw API keys, `Authorization` headers, and query strings are never stored.
+Logging is fail-open — a logging failure never turns a request into a 500.
+
+Rows are pruned by age and count on startup and on an interval, using bounded
+batched deletes. Configure with `REQUEST_LOG_ENABLED`,
+`REQUEST_LOG_RETENTION_DAYS`, `REQUEST_LOG_MAX_ROWS`,
+`REQUEST_LOG_SWEEP_INTERVAL_MINUTES`, and `REQUEST_LOG_BATCH_SIZE`.
 
 ## License
 
