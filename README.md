@@ -22,6 +22,10 @@ docker pull ghcr.io/michaelpeele/metadatarr:v1.0
 
 Package: [ghcr.io/michaelpeele/metadatarr](https://github.com/michaelpeele/metadatarr/pkgs/container/metadatarr)
 
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

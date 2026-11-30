@@ -152,7 +152,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add API key rate limiting (per-key request quotas).
 - [ ] [sprint:roadmap-reconciliation] Add Docker security best practices (non-root user, read-only fs where possible).
 - [ ] [sprint:roadmap-reconciliation] Add environment variable / secrets handling audit.
-- [ ] [sprint:roadmap-reconciliation] Add SECURITY.md for GitHub disclosure policy.
+- [x] [sprint:roadmap-reconciliation] Add SECURITY.md for GitHub disclosure policy.
 - [ ] [sprint:roadmap-reconciliation] Add dependency vulnerability scanning (pip-audit, npm audit).
 - [ ] [sprint:roadmap-reconciliation] Expand README with setup instructions, screenshots, and API docs.
 - [ ] [sprint:roadmap-reconciliation] Add contributing guidelines.
