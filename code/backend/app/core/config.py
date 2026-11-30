@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     REQUEST_LOG_SWEEP_INTERVAL_MINUTES: int = Field(default=60, ge=1, le=10080)
     REQUEST_LOG_BATCH_SIZE: int = Field(default=1000, ge=100, le=10000)
 
+    # Per-client API rate limiting (in-memory, fixed window, per-process)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_MAX_REQUESTS: int = Field(default=600, ge=1)
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_EXEMPT_PATHS: str = "/health,/docs,/redoc,/openapi.json"
+    RATE_LIMIT_TRUST_PROXY: bool = False
+
     @model_validator(mode="after")
     def _validate_cache_refresh_window(self):
         if self.CACHE_REFRESH_LEAD_MINUTES > self.CACHE_REFRESH_WINDOW_MINUTES:

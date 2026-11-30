@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.database import init_db, engine
 from app.api.v1 import api_router
 from app.services.auth import AuthService
+from app.services.rate_limit import RateLimitMiddleware
 from app.services.request_log import RequestLogMiddleware
 import logging
 
@@ -76,6 +77,11 @@ def _parse_cors_origins(raw: str) -> list[str]:
             "(wildcard '*' is not permitted)."
         )
     return origins
+
+# Per-client rate limiting. Added first so it is the innermost middleware: the
+# resulting stack is RequestLogMiddleware -> CORSMiddleware -> RateLimitMiddleware
+# -> routes, which lets 429 responses still carry CORS headers.
+app.add_middleware(RateLimitMiddleware)
 
 # CORS for local development / UI access, restricted to explicit allowed origins
 app.add_middleware(
