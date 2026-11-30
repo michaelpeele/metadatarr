@@ -116,6 +116,10 @@ low/medium non-blocking advisories: `GHSA-67mh-4wv8-2f99`,
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for issue, pull request, setup, style, test, and security reporting guidance.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
