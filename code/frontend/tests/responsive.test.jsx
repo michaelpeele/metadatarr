@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import MatchModal from '../src/components/MatchModal'
@@ -71,6 +71,63 @@ describe('responsive layout contracts', () => {
     expect(grid.className).toContain('grid-cols-2')
     expect(grid.className).toContain('gap-4')
     expect(grid.className).toContain('md:grid-cols-4')
+  })
+
+  it('keeps poster actions reachable on touch at 390px', async () => {
+    window.innerWidth = 390
+    localStorage.setItem('metadatarr_api_key', 'test-key')
+    global.fetch.mockImplementation(async (input, init = {}) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (/^\/api\/v1\/sources\/\d+\/items$/.test(pathname)) {
+        return globalThis.jsonResponse({
+          items: [
+            {
+              id: 'Alpha (2020)',
+              title: 'Alpha',
+              folder_path: 'Alpha (2020)',
+              year: 2020,
+              matched: true,
+              match_id: 10,
+              tmdb_id: 101,
+              media_type: 'movie',
+            },
+          ],
+          total_items: 1,
+          matched_count: 1,
+          unmatched_count: 0,
+        })
+      }
+      if (pathname === '/api/v1/matches/10' && init.method === 'DELETE') {
+        return globalThis.jsonResponse(null, 204)
+      }
+      return globalThis.jsonResponse({})
+    })
+
+    const { container } = render(<PosterGrid sourceId={1} mediaType="movie" filter="all" />)
+    expect((await screen.findAllByText('Alpha'))[0]).toBeTruthy()
+
+    const unmatch = screen.getByRole('button', { name: 'Unmatch' })
+    expect(unmatch).toBeTruthy()
+
+    const overlay = container.querySelector('.poster-actions')
+    expect(overlay).toBeTruthy()
+
+    const buttons = overlay.querySelectorAll('button')
+    expect(buttons.length).toBeGreaterThan(0)
+    buttons.forEach((button) => {
+      expect(button.className).toContain('min-h-[44px]')
+      expect(button.className).toContain('min-w-[44px]')
+    })
+
+    fireEvent.click(unmatch)
+    expect(window.confirm).toHaveBeenCalledWith('Unmatch "Alpha"?')
+    expect(
+      global.fetch.mock.calls.some(
+        ([input, init]) =>
+          new URL(String(input), 'http://localhost').pathname === '/api/v1/matches/10' &&
+          init?.method === 'DELETE',
+      ),
+    ).toBe(true)
   })
 
   it('uses tablet grid classes and a viewport-bounded modal at 820px', async () => {

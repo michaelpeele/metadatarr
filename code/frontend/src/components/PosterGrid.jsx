@@ -167,11 +167,11 @@ function PosterGrid({ sourceId, mediaType, filter }) {
               )}
 
               {/* Hover overlay */}
-              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center gap-2">
+              <div className="poster-actions absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center gap-2">
                 {!item.matched ? (
                   <button
                     onClick={() => handleMatch(item)}
-                    className="flex items-center gap-1 px-3 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-sm font-medium transition-colors"
+                    className="flex items-center gap-1 px-3 py-2 min-h-[44px] min-w-[44px] bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-sm font-medium transition-colors"
                   >
                     <Search className="w-4 h-4" />
                     Match
@@ -180,7 +180,7 @@ function PosterGrid({ sourceId, mediaType, filter }) {
                   <button
                     onClick={() => handleUnmatch(item)}
                     disabled={unmatchingId === item.id}
-                    className="flex items-center gap-1 px-3 py-2 bg-red-500 hover:bg-red-600 disabled:bg-slate-600 text-white rounded-lg text-sm font-medium transition-colors"
+                    className="flex items-center gap-1 px-3 py-2 min-h-[44px] min-w-[44px] bg-red-500 hover:bg-red-600 disabled:bg-slate-600 text-white rounded-lg text-sm font-medium transition-colors"
                   >
                     <X className={`w-4 h-4 ${unmatchingId === item.id ? 'animate-spin' : ''}`} />
                     {unmatchingId === item.id ? 'Removing...' : 'Unmatch'}

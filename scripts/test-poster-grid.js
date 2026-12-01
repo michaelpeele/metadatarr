@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const apiUrl = new URL('../code/frontend/src/api.js', import.meta.url)
 const poster = readFileSync(new URL('../code/frontend/src/components/PosterGrid.jsx', import.meta.url), 'utf8')
+const indexCss = readFileSync(new URL('../code/frontend/src/index.css', import.meta.url), 'utf8')
 const matchesPage = readFileSync(new URL('../code/frontend/src/pages/MatchesPage.jsx', import.meta.url), 'utf8')
 const sourcesRoutes = readFileSync(new URL('../code/backend/app/api/v1/sources.py', import.meta.url), 'utf8')
 const matchesRoutes = readFileSync(new URL('../code/backend/app/api/v1/matches.py', import.meta.url), 'utf8')
@@ -50,5 +51,11 @@ assert.match(matchesPage, /Unmatched/)
 assert.match(sourcesRoutes, /@router\.get\("\/\{source_id\}\/items"/)
 assert.match(matchesRoutes, /@router\.delete\("\/\{match_id\}"/)
 assert.match(matchesRoutes, /@router\.post\("\/unmatch"/)
+
+assert.match(poster, /poster-actions/)
+assert.match(indexCss, /@media \(hover: none\)/)
+assert.match(indexCss, /\.poster-actions\s*\{[^}]*opacity:\s*1/)
+assert.match(poster, /min-h-\[44px\]/)
+assert.match(poster, /min-w-\[44px\]/)
 
 console.log('poster grid tests passed')
