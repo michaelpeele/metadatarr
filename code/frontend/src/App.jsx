@@ -48,15 +48,15 @@ function App() {
     <div className="min-h-screen bg-slate-900 text-slate-100">
       <header className="bg-slate-800 border-b border-slate-700">
         <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between">
             <div className="flex items-center gap-3">
               <Database className="w-8 h-8 text-emerald-400" />
               <div>
-                <h1 className="text-2xl font-bold">MetaDatarr</h1>
+                <h1 className="text-lg sm:text-2xl font-bold">MetaDatarr</h1>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="text-sm text-slate-400">Phase 1 MVP</span>
+                  <span className="hidden sm:inline text-sm text-slate-400">Phase 1 MVP</span>
                   {health && (
-                    <div className="flex items-center gap-1">
+                    <div className="hidden sm:flex items-center gap-1">
                       <div className="w-2 h-2 rounded-full bg-emerald-400"></div>
                       <span className="text-xs text-emerald-400">Online</span>
                     </div>
@@ -68,6 +68,8 @@ function App() {
             <nav className="flex gap-2">
               <button
                 onClick={() => setCurrentPage('matches')}
+                aria-label="Matches"
+                title="Matches"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
                   currentPage === 'matches'
                     ? 'bg-emerald-500 text-white'
@@ -75,10 +77,12 @@ function App() {
                 }`}
               >
                 <Film className="w-4 h-4" />
-                Matches
+                <span className="hidden sm:inline">Matches</span>
               </button>
               <button
                 onClick={() => setCurrentPage('sources')}
+                aria-label="Sources"
+                title="Sources"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
                   currentPage === 'sources'
                     ? 'bg-emerald-500 text-white'
@@ -86,10 +90,12 @@ function App() {
                 }`}
               >
                 <FolderOpen className="w-4 h-4" />
-                Sources
+                <span className="hidden sm:inline">Sources</span>
               </button>
               <button
                 onClick={() => setCurrentPage('settings')}
+                aria-label="Settings"
+                title="Settings"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
                   currentPage === 'settings'
                     ? 'bg-emerald-500 text-white'
@@ -97,7 +103,7 @@ function App() {
                 }`}
               >
                 <Settings className="w-4 h-4" />
-                Settings
+                <span className="hidden sm:inline">Settings</span>
               </button>
             </nav>
           </div>

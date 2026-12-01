@@ -43,6 +43,59 @@ describe('responsive layout contracts', () => {
     expect(screen.getByRole('button', { name: 'Sources' }).className).toContain('px-4 py-2')
   })
 
+  it('compacts the header nav to icon-only buttons at 390px', async () => {
+    window.innerWidth = 390
+    localStorage.setItem('metadatarr_api_key', 'test-key')
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy' })
+      }
+      if (pathname === '/api/v1/sources') {
+        return globalThis.jsonResponse([])
+      }
+      if (pathname === '/api/v1/matches') {
+        return globalThis.jsonResponse([])
+      }
+      return globalThis.jsonResponse({})
+    })
+
+    const { container } = render(<App />)
+    await screen.findByRole('button', { name: 'Matches' })
+
+    const nav = container.querySelector('nav')
+    expect(nav).toBeTruthy()
+    const buttons = nav.querySelectorAll('button')
+    expect(buttons).toHaveLength(3)
+
+    const expectedNames = ['Matches', 'Sources', 'Settings']
+    buttons.forEach((button, index) => {
+      const name = expectedNames[index]
+      expect(button.getAttribute('aria-label')).toBe(name)
+      expect(button.getAttribute('title')).toBe(name)
+
+      const label = button.querySelector('span')
+      expect(label).toBeTruthy()
+      expect(label.className).toContain('hidden')
+      expect(label.className).toContain('sm:inline')
+    })
+
+    const headerRow = container.querySelector('header .flex-wrap')
+    expect(headerRow).toBeTruthy()
+
+    const h1 = container.querySelector('h1')
+    expect(h1.className).toContain('text-lg')
+    expect(h1.className).toContain('sm:text-2xl')
+
+    const phaseSpan = screen.getByText('Phase 1 MVP')
+    expect(phaseSpan.className).toContain('hidden')
+    expect(phaseSpan.className).toContain('sm:inline')
+
+    const onlinePill = (await screen.findByText('Online')).parentElement
+    expect(onlinePill.className).toContain('hidden')
+    expect(onlinePill.className).toContain('sm:flex')
+  })
+
   it('uses two-column mobile grid classes at 375px', async () => {
     window.innerWidth = 375
     global.fetch.mockImplementation(async () =>
