@@ -789,3 +789,24 @@ Current work follows root [plan.md](../plan.md):
 - [x] `git status --porcelain` → only the scoped files plus pre-existing unrelated changes.
 
 **Result:** SemVer versioning strategy delivered and enforced at `1.0.0`; no application logic, API, provider, Dockerfile, or workflow changes.
+
+## Session — User accounts / multi-user deferral (2026-11-30)
+
+**Goal:** Decide whether MetaDatarr needs user accounts and multi-user support, and record the decision. Documentation only; no code, schema, endpoint, or frontend changes.
+
+**Implementation:**
+- [x] Assessment found no external-sharing requirement. MetaDatarr is a self-hosted, internal-only service reached over Tailscale (`code/README.md` documents ports `5252` and `5253` as internal only), and `README.md` documents a single authenticated API. The GitHub release and public GHCR image are distribution channels, not a hosted multi-user requirement.
+- [x] Single-tenant evidence confirmed in the tree: one active bearer API key, `ApiKey` stores a bcrypt hash, the browser keeps its key in `localStorage`, and every `/v1/*` route depends on `get_current_api_key`.
+- [x] Decision: defer user accounts and multi-user support. The single-tenant flow stays intentional.
+- [x] Costs that make speculative multi-user unsafe: an identity model, account lifecycle, password and session policy, CSRF/XSS decisions, per-user key ownership, and per-user ownership for global settings, sources, Plex token, provider keys, and request logs — none of which exist today.
+- [x] Revisit only if the deployment model changes to shared external hosting. No accounts, sessions, cookies, password storage, ownership, schema, endpoints, or frontend auth were added.
+
+**Verification evidence:**
+- [x] `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache npm test` → exit 0: contract scripts green, backend pytest 324 passed, runtime pytest 242 passed, frontend vitest 27 passed (5 files), Docker hardening, dependency audit, env secrets, CI workflow, and HTTPS checks green.
+- [x] `node scripts/test-https-config.js`, `node scripts/test-env-secrets.js`, and `node scripts/test-plan-links.js` → each exit 0.
+- [x] No MetaDatarr container was running, so the nginx `/api/v1/auth/keys/status` and `/health` live check was skipped. No image build, Docker build, or Docker daemon work was performed.
+- [x] `git status --porcelain` confirms the change set is limited to this note and the `plan.md` marker; pre-existing unrelated modified and untracked files were left untouched.
+
+**Result:** User accounts / multi-user recorded as deferred with rationale and single-tenant evidence; `plan.md` deferred item ticked.
+
+---

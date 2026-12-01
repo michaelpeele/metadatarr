@@ -161,7 +161,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [x] [sprint:roadmap-reconciliation] Add versioning strategy (semver).
 
 ## Deferred / parked roadmap items
-- [ ] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.
+- [x] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.
 - [ ] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
 - [ ] [sprint:deferred] Plugin system — let third parties add provider adapters.
 
