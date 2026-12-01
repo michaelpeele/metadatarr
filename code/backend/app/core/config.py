@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     ANILIST_API_KEY: Optional[str] = None
     DEFAULT_ENABLED_PROVIDERS: str = "tmdb,tvdb,omdb,anilist"
 
+    # Third-party provider adapter plugins (disabled by default)
+    PLUGINS_ENABLED: bool = False
+    PLUGINS_PATH: str = "/data/plugins"
+
     # Background refresh of frequently accessed metadata cache entries
     CACHE_REFRESH_ENABLED: bool = True
     CACHE_REFRESH_THRESHOLD: int = Field(default=3, ge=2, le=1000)
@@ -43,6 +47,13 @@ class Settings(BaseSettings):
     CACHE_REFRESH_INTERVAL_MINUTES: int = Field(default=15, ge=1, le=10080)
     CACHE_REFRESH_MAX_ENTRIES: int = Field(default=25, ge=1, le=500)
     CACHE_REFRESH_FAILURE_COOLDOWN_MINUTES: int = Field(default=60, ge=1, le=10080)
+
+    # Outbound webhook notifications (disabled by default)
+    WEBHOOKS_ENABLED: bool = False
+    WEBHOOK_TIMEOUT_SECONDS: int = Field(default=5, ge=1, le=30)
+    WEBHOOK_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=10)
+    WEBHOOK_RETRY_BACKOFF_SECONDS: int = Field(default=2, ge=0, le=300)
+    WEBHOOK_ALLOW_PRIVATE_TARGETS: bool = False
 
     # Request log retention / rotation
     REQUEST_LOG_ENABLED: bool = True

@@ -26,7 +26,9 @@ from app.services.providers import (
     TVDBProvider,
     OMDBProvider,
     AniListProvider,
+    build_provider,
     load_enabled_providers,
+    registered_provider_names,
 )
 from app.services.search import search_all_providers
 from app.services.plex import PlexService
@@ -104,7 +106,7 @@ async def get_tmdb_provider() -> TMDBProvider:
     tmdb_api_key = settings.INITIAL_API_KEY
     if not tmdb_api_key:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
-    return TMDBProvider(tmdb_api_key)
+    return build_provider("tmdb", tmdb_api_key, provider_cls=TMDBProvider)
 
 async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
     """Get TVDB provider, preferring env config and falling back to the stored key."""
@@ -118,7 +120,7 @@ async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
             api_key = decrypt_provider_key(setting.value) if setting.value else None
     if not api_key:
         raise HTTPException(status_code=503, detail="TVDB API key not configured")
-    return TVDBProvider(api_key, settings.TVDB_PIN)
+    return build_provider("tvdb", api_key, settings.TVDB_PIN, provider_cls=TVDBProvider)
 
 async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
     """Get OMDb provider, preferring env config and falling back to the stored key."""
@@ -132,7 +134,7 @@ async def get_omdb_provider(db: AsyncSession = Depends(get_db)) -> OMDBProvider:
             api_key = decrypt_provider_key(setting.value) if setting.value else None
     if not api_key:
         raise HTTPException(status_code=503, detail="OMDb API key not configured")
-    return OMDBProvider(api_key)
+    return build_provider("omdb", api_key, provider_cls=OMDBProvider)
 
 async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListProvider:
     """Get AniList provider; the token is optional and never required."""
@@ -144,7 +146,7 @@ async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListPro
         setting = result.scalar_one_or_none()
         if setting:
             api_key = decrypt_provider_key(setting.value) if setting.value else None
-    return AniListProvider(api_key)
+    return build_provider("anilist", api_key, provider_cls=AniListProvider)
 
 async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
     """Resolve the stubbed or real TMDB provider without failing the other provider."""
@@ -195,6 +197,14 @@ async def _optional_anilist(
         return await override()
     return await get_anilist_provider(db)
 
+_PROVIDER_UNAVAILABLE = {
+    "tmdb": "TMDB API key not configured",
+    "tvdb": "TVDB API key not configured",
+    "omdb": "OMDb API key not configured",
+    "anilist": "AniList provider not available",
+}
+
+
 async def get_provider(
     provider: str,
     tmdb: Optional[TMDBProvider],
@@ -202,22 +212,15 @@ async def get_provider(
     omdb: Optional[OMDBProvider],
     anilist: Optional[AniListProvider],
 ) -> BaseProvider:
-    """Resolve the requested provider; TMDB stays the default."""
-    if provider == "tvdb":
-        if tvdb is None:
-            raise HTTPException(status_code=503, detail="TVDB API key not configured")
-        return tvdb
-    if provider == "omdb":
-        if omdb is None:
-            raise HTTPException(status_code=503, detail="OMDb API key not configured")
-        return omdb
-    if provider == "anilist":
-        if anilist is None:
-            raise HTTPException(status_code=503, detail="AniList provider not available")
-        return anilist
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB API key not configured")
-    return tmdb
+    """Resolve the requested provider from the registry; TMDB stays the default."""
+    if provider not in registered_provider_names():
+        raise HTTPException(status_code=503, detail="Provider not available")
+    resolved = {"tmdb": tmdb, "tvdb": tvdb, "omdb": omdb, "anilist": anilist}
+    provider_service = resolved.get(provider)
+    if provider_service is None:
+        detail = _PROVIDER_UNAVAILABLE.get(provider, "Provider not available")
+        raise HTTPException(status_code=503, detail=detail)
+    return provider_service
 
 @router.get("/search", response_model=SearchMatchesResponse)
 async def search_match_candidates(

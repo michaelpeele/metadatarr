@@ -18,8 +18,14 @@ from app.services.cache_refresh import (
 from app.services.metadata import CacheService
 from app.services.providers import (
     PROVIDER_ORDER,
+    load_plugins,
     parse_enabled_providers,
     serialize_enabled_providers,
+)
+from app.services.providers import registry as providers_registry
+from app.services.webhooks import (
+    get_webhook_config,
+    set_webhook_config,
 )
 
 router = APIRouter()
@@ -47,6 +53,13 @@ class SettingsResponse(BaseModel):
     cache_refresh_interval_minutes: int = 15
     cache_refresh_max_entries: int = 25
     cache_refresh_failure_cooldown_minutes: int = 60
+    webhooks_enabled: bool = False
+    webhook_timeout_seconds: int = 5
+    webhook_max_attempts: int = 3
+    webhook_retry_backoff_seconds: int = 2
+    webhook_allow_private_targets: bool = False
+    plugins: List[str] = []
+    plugins_enabled: bool = False
 
 class SettingsUpdate(BaseModel):
     tmdb_api_key: Optional[str] = Field(None, min_length=1, max_length=MAX_API_KEY_LENGTH)
@@ -63,6 +76,11 @@ class SettingsUpdate(BaseModel):
     cache_refresh_interval_minutes: Optional[int] = Field(None, ge=1, le=10080)
     cache_refresh_max_entries: Optional[int] = Field(None, ge=1, le=500)
     cache_refresh_failure_cooldown_minutes: Optional[int] = Field(None, ge=1, le=10080)
+    webhooks_enabled: Optional[bool] = None
+    webhook_timeout_seconds: Optional[int] = Field(None, ge=1, le=30)
+    webhook_max_attempts: Optional[int] = Field(None, ge=1, le=10)
+    webhook_retry_backoff_seconds: Optional[int] = Field(None, ge=0, le=300)
+    webhook_allow_private_targets: Optional[bool] = None
 
     @field_validator("tmdb_api_key", "tvdb_api_key", "omdb_api_key", "anilist_api_key")
     @classmethod
@@ -76,8 +94,9 @@ class SettingsUpdate(BaseModel):
     def validate_enabled_providers(cls, value: Optional[List[str]]) -> Optional[List[str]]:
         if value is None:
             return None
+        registered = providers_registry.registered_provider_names()
         for provider in value:
-            if provider not in PROVIDER_ORDER:
+            if provider not in registered:
                 raise ValueError(f"Unknown enabled provider: {provider}")
         return value
 
@@ -106,6 +125,7 @@ async def get_settings(
     cache = CacheService(db)
     ttl = await cache.get_ttl_days()
     refresh_config = await get_cache_refresh_config(db)
+    webhook_config = await get_webhook_config(db)
 
     tmdb_key_result = await db.execute(
         select(Setting).where(Setting.key == "tmdb_api_key")
@@ -173,6 +193,13 @@ async def get_settings(
         cache_ttl_days=ttl,
         image_cache_enabled=image_cache_setting.value == "true" if image_cache_setting else True,
         **{f"cache_refresh_{name}": value for name, value in refresh_config.items()},
+        webhooks_enabled=webhook_config["enabled"],
+        webhook_timeout_seconds=webhook_config["timeout_seconds"],
+        webhook_max_attempts=webhook_config["max_attempts"],
+        webhook_retry_backoff_seconds=webhook_config["retry_backoff_seconds"],
+        webhook_allow_private_targets=webhook_config["allow_private_targets"],
+        plugins=sorted(load_plugins().keys()),
+        plugins_enabled=app_settings.PLUGINS_ENABLED,
     )
 
 @router.patch("", response_model=SettingsResponse)
@@ -274,6 +301,23 @@ async def update_settings(
     if refresh_updates:
         try:
             await set_cache_refresh_config(db, refresh_updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    webhook_updates = {
+        name: value
+        for name, value in (
+            ("enabled", settings_update.webhooks_enabled),
+            ("timeout_seconds", settings_update.webhook_timeout_seconds),
+            ("max_attempts", settings_update.webhook_max_attempts),
+            ("retry_backoff_seconds", settings_update.webhook_retry_backoff_seconds),
+            ("allow_private_targets", settings_update.webhook_allow_private_targets),
+        )
+        if value is not None
+    }
+    if webhook_updates:
+        try:
+            await set_webhook_config(db, webhook_updates)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
