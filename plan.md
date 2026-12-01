@@ -165,6 +165,15 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 - [ ] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
 - [x] [sprint:deferred] Plugin system — let third parties add provider adapters.
 
+## Sprint: mobile layout
+Phone and tablet layout work found by comparing this UI with splitarr's mobile pass. Frontend only; each task adds or extends one focused test, and the production gate above applies before any box is ticked.
+
+- [x] [sprint:mobile] Make poster card actions reachable on touch instead of hover-only — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [ ] [sprint:mobile] Compact the header so the three nav buttons fit a 390px phone — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [ ] [sprint:mobile] Add the iOS install metadata and safe-area insets (apple-touch-icon, theme-color, viewport-fit) — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [ ] [sprint:mobile] Raise primary controls to a 44px touch target below the md breakpoint — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [ ] [sprint:mobile] (validation: Frontend) Run `npm --prefix code/frontend test` and `cd code/frontend && npm run build`.
+
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
 
