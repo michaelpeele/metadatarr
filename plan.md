@@ -163,7 +163,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 ## Deferred / parked roadmap items
 - [x] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.
 - [ ] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
-- [ ] [sprint:deferred] Plugin system — let third parties add provider adapters.
+- [x] [sprint:deferred] Plugin system — let third parties add provider adapters.
 
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
