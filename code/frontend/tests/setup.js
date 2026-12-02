@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, vi } from 'vitest'
+import { setAuthRequired } from '../src/api'
 
 const jsonResponse = (body, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -14,6 +15,7 @@ globalThis.jsonResponse = jsonResponse
 
 beforeEach(() => {
   localStorage.clear()
+  setAuthRequired(true)
   global.fetch = vi.fn(async () => jsonResponse({}))
   window.confirm = vi.fn(() => true)
 

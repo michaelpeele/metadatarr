@@ -108,6 +108,9 @@ describe('API key flows', () => {
   it('returns to setup when a protected request reports 401', async () => {
     global.fetch.mockImplementation(async (input) => {
       const pathname = pathOf(input)
+      if (pathname === '/api/v1/auth/status') {
+        return globalThis.jsonResponse({ auth_required: true })
+      }
       if (pathname === '/api/health') {
         return globalThis.jsonResponse({ status: 'healthy', service: 'MetaDatarr' })
       }
@@ -127,7 +130,13 @@ describe('API key flows', () => {
   })
 
   it('bootstraps the API key from a ?key= link and strips it from the URL', async () => {
-    global.fetch.mockImplementation(async () => globalThis.jsonResponse([]))
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = pathOf(input)
+      if (pathname === '/api/v1/auth/status') {
+        return globalThis.jsonResponse({ auth_required: true })
+      }
+      return globalThis.jsonResponse([])
+    })
     window.history.replaceState({}, '', '/?key=abc&foo=bar#section')
 
     render(<App />)
@@ -142,12 +151,37 @@ describe('API key flows', () => {
   })
 
   it('renders the setup screen when no key is provided', async () => {
-    global.fetch.mockImplementation(async () => globalThis.jsonResponse([]))
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = pathOf(input)
+      if (pathname === '/api/v1/auth/status') {
+        return globalThis.jsonResponse({ auth_required: true })
+      }
+      return globalThis.jsonResponse([])
+    })
     window.history.replaceState({}, '', '/')
 
     render(<App />)
 
     expect(await screen.findByPlaceholderText('Enter your API key')).toBeTruthy()
     expect(getApiKey()).toBeNull()
+  })
+
+  it('skips the setup screen when auth is disabled', async () => {
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = pathOf(input)
+      if (pathname === '/api/v1/auth/status') {
+        return globalThis.jsonResponse({ auth_required: false })
+      }
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy', service: 'MetaDatarr' })
+      }
+      return globalThis.jsonResponse([])
+    })
+    window.history.replaceState({}, '', '/')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.queryByPlaceholderText('Enter your API key')).toBeNull())
+    expect(screen.getByText('Auth disabled')).toBeTruthy()
   })
 })

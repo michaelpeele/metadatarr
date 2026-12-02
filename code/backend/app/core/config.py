@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     
     # Auth
     INITIAL_API_KEY: Optional[str] = None
+    AUTH_DISABLED: bool = False
 
     # CORS: explicit, comma-separated allow-list of origins (wildcard is not used)
     CORS_ALLOWED_ORIGINS: str = "https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253"

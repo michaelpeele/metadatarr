@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Key, Database, Trash2, RotateCw, AlertCircle, CheckCircle, Settings as SettingsIcon } from 'lucide-react'
+import { Key, Database, Trash2, RotateCw, AlertCircle, CheckCircle, Settings as SettingsIcon, Webhook, Send, Plus } from 'lucide-react'
 import PlexSettings from '../components/PlexSettings'
 import {
   getSettings,
@@ -12,7 +12,11 @@ import {
   setApiKey as saveApiKey,
   clearApiKey,
   startBulkImport,
-  getBulkImportStatus
+  getBulkImportStatus,
+  listWebhooks,
+  createWebhook,
+  deleteWebhook,
+  testWebhook
 } from '../api'
 
 const PROVIDER_OPTIONS = [
@@ -22,7 +26,7 @@ const PROVIDER_OPTIONS = [
   { value: 'anilist', label: 'AniList' }
 ]
 
-function SettingsPage({ onApiKeyCleared }) {
+function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
   const [settings, setSettings] = useState(null)
   const [keyStatus, setKeyStatus] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -33,12 +37,26 @@ function SettingsPage({ onApiKeyCleared }) {
   const [message, setMessage] = useState(null)
   const [bulkImport, setBulkImport] = useState(null)
   const [bulkStarting, setBulkStarting] = useState(false)
+  const [webhooks, setWebhooks] = useState([])
+  const [webhookForm, setWebhookForm] = useState({
+    url: '',
+    description: '',
+    signing_secret: '',
+    is_active: true,
+  })
+  const [webhookSaving, setWebhookSaving] = useState(false)
+  const [webhookSettingsSaving, setWebhookSettingsSaving] = useState(false)
+  const [testingWebhook, setTestingWebhook] = useState(null)
+  const [deletingWebhook, setDeletingWebhook] = useState(null)
 
   useEffect(() => {
     loadSettings()
-    loadKeyStatus()
+    if (!authDisabled) {
+      loadKeyStatus()
+    }
     refreshBulkImportStatus()
-  }, [])
+    loadWebhooks()
+  }, [authDisabled])
 
   useEffect(() => {
     if (!bulkImport?.running) return undefined
@@ -89,6 +107,15 @@ function SettingsPage({ onApiKeyCleared }) {
     }
   }
 
+  const loadWebhooks = async () => {
+    try {
+      const data = await listWebhooks()
+      setWebhooks(Array.isArray(data) ? data : [])
+    } catch (err) {
+      console.error('Failed to load webhooks:', err)
+    }
+  }
+
   const handleSaveSettings = async (e) => {
     e.preventDefault()
     setSaving(true)
@@ -98,6 +125,10 @@ function SettingsPage({ onApiKeyCleared }) {
       if (typeof payload.tmdb_api_key === 'string' && payload.tmdb_api_key.includes('*')) {
         delete payload.tmdb_api_key
       }
+      // Webhook settings have their own save action and payload.
+      Object.keys(payload).forEach((key) => {
+        if (key.startsWith('webhook')) delete payload[key]
+      })
       await updateSettings(payload)
       setMessage({ type: 'success', text: 'Settings saved successfully' })
       setTimeout(() => setMessage(null), 3000)
@@ -106,6 +137,88 @@ function SettingsPage({ onApiKeyCleared }) {
       setMessage({ type: 'error', text: err.message || 'Failed to save settings' })
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSaveWebhookSettings = async () => {
+    setWebhookSettingsSaving(true)
+    try {
+      const payload = {
+        webhooks_enabled: Boolean(settings?.webhooks_enabled),
+        webhook_timeout_seconds: parseInt(settings?.webhook_timeout_seconds ?? 5, 10),
+        webhook_max_attempts: parseInt(settings?.webhook_max_attempts ?? 3, 10),
+        webhook_retry_backoff_seconds: parseInt(settings?.webhook_retry_backoff_seconds ?? 2, 10),
+        webhook_allow_private_targets: Boolean(settings?.webhook_allow_private_targets),
+      }
+      const updated = await updateSettings(payload)
+      setSettings((current) => ({ ...current, ...payload, ...(updated || {}) }))
+      setMessage({ type: 'success', text: 'Webhook settings saved successfully' })
+      setTimeout(() => setMessage(null), 3000)
+    } catch (err) {
+      console.error('Failed to save webhook settings:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to save webhook settings' })
+    } finally {
+      setWebhookSettingsSaving(false)
+    }
+  }
+
+  const handleCreateWebhook = async (e) => {
+    e.preventDefault()
+    if (!webhookForm.url.trim()) {
+      setMessage({ type: 'error', text: 'Webhook URL is required' })
+      return
+    }
+
+    setWebhookSaving(true)
+    try {
+      const payload = {
+        url: webhookForm.url.trim(),
+        description: webhookForm.description.trim() || null,
+        is_active: webhookForm.is_active,
+      }
+      if (webhookForm.signing_secret.trim()) {
+        payload.signing_secret = webhookForm.signing_secret.trim()
+      }
+      const created = await createWebhook(payload)
+      setWebhooks((current) => [...current, created])
+      setWebhookForm({ url: '', description: '', signing_secret: '', is_active: true })
+      setMessage({ type: 'success', text: 'Webhook added successfully' })
+    } catch (err) {
+      console.error('Failed to create webhook:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to create webhook' })
+    } finally {
+      setWebhookSaving(false)
+    }
+  }
+
+  const handleTestWebhook = async (webhookId) => {
+    setTestingWebhook(webhookId)
+    try {
+      const result = await testWebhook(webhookId)
+      setMessage({
+        type: result.status === 'success' ? 'success' : 'error',
+        text: `Webhook test delivery ${result.status} (${result.delivery_id})`,
+      })
+    } catch (err) {
+      console.error('Failed to test webhook:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to test webhook' })
+    } finally {
+      setTestingWebhook(null)
+    }
+  }
+
+  const handleDeleteWebhook = async (webhookId) => {
+    if (!confirm('Delete this webhook subscription?')) return
+    setDeletingWebhook(webhookId)
+    try {
+      await deleteWebhook(webhookId)
+      setWebhooks((current) => current.filter((webhook) => webhook.id !== webhookId))
+      setMessage({ type: 'success', text: 'Webhook deleted' })
+    } catch (err) {
+      console.error('Failed to delete webhook:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to delete webhook' })
+    } finally {
+      setDeletingWebhook(null)
     }
   }
 
@@ -221,7 +334,11 @@ function SettingsPage({ onApiKeyCleared }) {
             header.
           </p>
 
-          {keyStatus?.active ? (
+          {authDisabled ? (
+            <p className="text-slate-400 text-sm">
+              API-key authentication is disabled for this instance. Keep this mode for local development only.
+            </p>
+          ) : keyStatus?.active ? (
             <div className="space-y-4">
               <div className="p-4 bg-slate-900 rounded-lg">
                 <div className="flex items-center justify-between mb-2">
@@ -282,7 +399,7 @@ function SettingsPage({ onApiKeyCleared }) {
             </div>
           )}
 
-          {newKey && (
+          {!authDisabled && newKey && (
             <div className="mt-4 p-4 bg-emerald-900/30 border border-emerald-500/50 rounded-lg">
               <p className="text-emerald-300 text-sm font-medium mb-2">
                 ⚠️ Save this MetaDatarr API key now — it will not be shown again:
@@ -467,6 +584,207 @@ function SettingsPage({ onApiKeyCleared }) {
             <Trash2 className={`w-4 h-4 ${cleaningCache ? 'animate-spin' : ''}`} />
             {cleaningCache ? 'Cleaning...' : 'Cleanup Cache'}
           </button>
+        </div>
+
+        {/* Webhook Notifications */}
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Webhook className="w-5 h-5 text-emerald-400" />
+            <h3 className="text-lg font-semibold text-slate-100">Webhook Notifications</h3>
+          </div>
+
+          <p className="text-slate-400 text-sm mb-4">
+            Notify consumers when MetaDatarr writes or refreshes a metadata cache entry.
+            Webhooks are disabled by default; deliveries run in the background.
+          </p>
+
+          <div className="space-y-4">
+            <label className="flex items-center gap-2 text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(settings?.webhooks_enabled)}
+                onChange={(e) => setSettings((current) => ({ ...(current || {}), webhooks_enabled: e.target.checked }))}
+                className="w-4 h-4 text-emerald-500 bg-slate-900 border-slate-700 rounded"
+              />
+              Enable webhook notifications
+            </label>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="webhook-timeout" className="block text-sm font-medium text-slate-300 mb-2">
+                  Webhook Timeout (seconds)
+                </label>
+                <input
+                  id="webhook-timeout"
+                  type="number"
+                  min="1"
+                  max="30"
+                  value={settings?.webhook_timeout_seconds ?? 5}
+                  onChange={(e) => setSettings((current) => ({ ...(current || {}), webhook_timeout_seconds: parseInt(e.target.value, 10) }))}
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="webhook-max-attempts" className="block text-sm font-medium text-slate-300 mb-2">
+                  Webhook Max Attempts
+                </label>
+                <input
+                  id="webhook-max-attempts"
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={settings?.webhook_max_attempts ?? 3}
+                  onChange={(e) => setSettings((current) => ({ ...(current || {}), webhook_max_attempts: parseInt(e.target.value, 10) }))}
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="webhook-retry-backoff" className="block text-sm font-medium text-slate-300 mb-2">
+                  Webhook Retry Backoff (seconds)
+                </label>
+                <input
+                  id="webhook-retry-backoff"
+                  type="number"
+                  min="0"
+                  max="300"
+                  value={settings?.webhook_retry_backoff_seconds ?? 2}
+                  onChange={(e) => setSettings((current) => ({ ...(current || {}), webhook_retry_backoff_seconds: parseInt(e.target.value, 10) }))}
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(settings?.webhook_allow_private_targets)}
+                onChange={(e) => setSettings((current) => ({ ...(current || {}), webhook_allow_private_targets: e.target.checked }))}
+                className="w-4 h-4 text-emerald-500 bg-slate-900 border-slate-700 rounded"
+              />
+              Allow private webhook targets (SSRF opt-in for local receivers)
+            </label>
+
+            <button
+              type="button"
+              onClick={handleSaveWebhookSettings}
+              disabled={webhookSettingsSaving}
+              className="px-6 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-lg font-medium transition-colors"
+            >
+              {webhookSettingsSaving ? 'Saving...' : 'Save Webhook Settings'}
+            </button>
+          </div>
+
+          <div className="mt-6 border-t border-slate-700 pt-4">
+            <h4 className="text-slate-200 font-medium mb-3">Subscriptions</h4>
+
+            {webhooks.length === 0 ? (
+              <p className="text-slate-500 text-sm mb-4">No webhook subscriptions yet.</p>
+            ) : (
+              <div className="space-y-2 mb-4">
+                {webhooks.map((webhook) => (
+                  <div
+                    key={webhook.id}
+                    className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-3 bg-slate-900 rounded-lg"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-slate-200 font-mono text-sm break-all">{webhook.url}</p>
+                      {webhook.description && (
+                        <p className="text-slate-400 text-xs mt-1">{webhook.description}</p>
+                      )}
+                      <p className="text-slate-500 text-xs mt-1">
+                        Secret: <code className="text-emerald-400">{webhook.signing_secret || 'unavailable'}</code>
+                        {' · '}
+                        <span className={webhook.is_active ? 'text-emerald-400' : 'text-slate-500'}>
+                          {webhook.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        aria-label={`Test webhook ${webhook.id}`}
+                        onClick={() => handleTestWebhook(webhook.id)}
+                        disabled={testingWebhook === webhook.id}
+                        className="flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition-colors disabled:opacity-50"
+                      >
+                        <Send className="w-4 h-4" />
+                        {testingWebhook === webhook.id ? 'Testing...' : 'Test'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete webhook ${webhook.id}`}
+                        onClick={() => handleDeleteWebhook(webhook.id)}
+                        disabled={deletingWebhook === webhook.id}
+                        className="flex items-center gap-2 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg border border-red-500/50 transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        {deletingWebhook === webhook.id ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateWebhook} className="space-y-3">
+              <div>
+                <label htmlFor="webhook-url" className="block text-sm font-medium text-slate-300 mb-2">
+                  Webhook URL
+                </label>
+                <input
+                  id="webhook-url"
+                  type="url"
+                  value={webhookForm.url}
+                  onChange={(e) => setWebhookForm({ ...webhookForm, url: e.target.value })}
+                  placeholder="https://example.com/hooks/metadatarr"
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="webhook-description" className="block text-sm font-medium text-slate-300 mb-2">
+                  Webhook Description
+                </label>
+                <input
+                  id="webhook-description"
+                  type="text"
+                  value={webhookForm.description}
+                  onChange={(e) => setWebhookForm({ ...webhookForm, description: e.target.value })}
+                  placeholder="Optional description"
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="webhook-secret" className="block text-sm font-medium text-slate-300 mb-2">
+                  Signing Secret
+                </label>
+                <input
+                  id="webhook-secret"
+                  type="password"
+                  value={webhookForm.signing_secret}
+                  onChange={(e) => setWebhookForm({ ...webhookForm, signing_secret: e.target.value })}
+                  placeholder="Optional; generated if omitted"
+                  className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={webhookForm.is_active}
+                  onChange={(e) => setWebhookForm({ ...webhookForm, is_active: e.target.checked })}
+                  className="w-4 h-4 text-emerald-500 bg-slate-900 border-slate-700 rounded"
+                />
+                Active subscription
+              </label>
+              <button
+                type="submit"
+                disabled={webhookSaving}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-lg font-medium transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                {webhookSaving ? 'Adding...' : 'Add Webhook'}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     </div>

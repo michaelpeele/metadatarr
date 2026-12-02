@@ -233,3 +233,47 @@ def test_api_key_masking_hides_middle_characters():
     assert mask_api_key(key) == "tmdb*************mnop"
     assert mask_api_key("short") == "short"
     assert mask_api_key("") == ""
+
+
+def test_auth_status_reports_required_when_auth_enabled(monkeypatch, client):
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", False)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", False)
+
+    response = client.get("/v1/auth/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"auth_required": True}
+
+
+def test_auth_status_reports_not_required_when_auth_disabled(monkeypatch, client):
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", True)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", True)
+
+    response = client.get("/v1/auth/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"auth_required": False}
+
+
+def test_auth_disabled_allows_requests_without_authorization(monkeypatch, client):
+    _set_limits(monkeypatch, key_max=1, key_enabled=True)
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", True)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", True)
+
+    response = client.get("/v1/auth/keys/status")
+
+    assert response.status_code == 200
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
+
+
+def test_auth_disabled_skips_per_key_quota(monkeypatch, client):
+    _set_limits(monkeypatch, key_max=1, key_enabled=True)
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", True)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", True)
+
+    first = client.get("/v1/auth/keys/status")
+    second = client.get("/v1/auth/keys/status")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)

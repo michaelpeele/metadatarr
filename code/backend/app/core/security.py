@@ -50,6 +50,9 @@ async def get_current_api_key(
     Validate API key from Authorization header.
     Expected format: Authorization: Bearer <api_key>
     """
+    if settings.AUTH_DISABLED:
+        return "disabled"
+
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -67,6 +70,9 @@ async def optional_api_key(
     db: AsyncSession = Depends(get_db)
 ) -> str | None:
     """Optional API key validation for endpoints that can work with or without auth."""
+    if settings.AUTH_DISABLED:
+        return None
+
     if not credentials:
         return None
     

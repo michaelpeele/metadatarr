@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.services.auth import AuthService, key_identity
@@ -19,6 +20,13 @@ class KeyStatusResponse(BaseModel):
     prefix: str | None = None
     created_at: str | None = None
     last_used_at: str | None = None
+
+class AuthStatusResponse(BaseModel):
+    auth_required: bool
+
+@router.get("/status", response_model=AuthStatusResponse)
+async def get_auth_status():
+    return AuthStatusResponse(auth_required=not settings.AUTH_DISABLED)
 
 @router.post("/keys", response_model=KeyResponse, status_code=status.HTTP_201_CREATED)
 async def create_api_key(

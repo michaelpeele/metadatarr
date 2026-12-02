@@ -6,6 +6,10 @@ const API_BASE = '/api/v1'
 let _onUnauthorized = null
 export const setOnUnauthorized = (cb) => { _onUnauthorized = cb }
 
+let _authRequired = true
+export const setAuthRequired = (v) => { _authRequired = v }
+export const isAuthRequired = () => _authRequired
+
 // Get API key from localStorage
 export const getApiKey = () => {
   return localStorage.getItem('metadatarr_api_key')
@@ -40,7 +44,7 @@ const apiFetch = async (endpoint, options = {}) => {
     ...options.headers,
   }
   
-  if (apiKey) {
+  if (apiKey && _authRequired) {
     headers['Authorization'] = `Bearer ${apiKey}`
   }
   
@@ -51,8 +55,10 @@ const apiFetch = async (endpoint, options = {}) => {
   
   if (!response.ok) {
     if (response.status === 401) {
-      clearApiKey()
-      if (_onUnauthorized) _onUnauthorized()
+      if (_authRequired) {
+        clearApiKey()
+        if (_onUnauthorized) _onUnauthorized()
+      }
       throw new Error('Unauthorized - Invalid or missing API key')
     }
     const error = await response.json().catch(() => ({ detail: 'Request failed' }))
@@ -67,6 +73,13 @@ const apiFetch = async (endpoint, options = {}) => {
 }
 
 // Auth endpoints
+export const getAuthStatus = async () => {
+  const response = await fetch(`${API_BASE}/auth/status`)
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`)
+  }
+  return response.json()
+}
 export const createApiKey = () => apiFetch('/auth/keys', { method: 'POST' })
 export const getKeyStatus = () => apiFetch('/auth/keys/status')
 export const revokeApiKey = () => apiFetch('/auth/keys', { method: 'DELETE' })
@@ -131,6 +144,19 @@ export const updateSettings = (data) => apiFetch('/settings', {
   body: JSON.stringify(data),
 })
 export const cleanupCache = () => apiFetch('/settings/cache/cleanup', { method: 'POST' })
+
+// Webhook endpoints
+export const listWebhooks = () => apiFetch('/webhooks')
+export const createWebhook = (data) => apiFetch('/webhooks', {
+  method: 'POST',
+  body: JSON.stringify(data),
+})
+export const updateWebhook = (id, data) => apiFetch(`/webhooks/${id}`, {
+  method: 'PATCH',
+  body: JSON.stringify(data),
+})
+export const deleteWebhook = (id) => apiFetch(`/webhooks/${id}`, { method: 'DELETE' })
+export const testWebhook = (id) => apiFetch(`/webhooks/${id}/test`, { method: 'POST' })
 
 // Plex endpoints
 export const getPlexStatus = () => apiFetch('/plex/status')
