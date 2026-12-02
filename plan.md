@@ -162,7 +162,7 @@ Roadmap coverage gaps. Plex OAuth pieces first, then remaining roadmap items in 
 
 ## Deferred / parked roadmap items
 - [x] [sprint:deferred] User accounts / multi-user — only relevant if shared externally beyond GitHub.
-- [ ] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
+- [x] [sprint:deferred] Webhook notifications — notify consumers when cache is updated.
 - [x] [sprint:deferred] Plugin system — let third parties add provider adapters.
 
 ## Sprint: mobile layout
@@ -170,7 +170,7 @@ Phone and tablet layout work found by comparing this UI with splitarr's mobile p
 
 - [x] [sprint:mobile] Make poster card actions reachable on touch instead of hover-only — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [x] [sprint:mobile] Compact the header so the three nav buttons fit a 390px phone — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
-- [ ] [sprint:mobile] Add the iOS install metadata and safe-area insets (apple-touch-icon, theme-color, viewport-fit) — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [x] [sprint:mobile] Add the iOS install metadata and safe-area insets (apple-touch-icon, theme-color, viewport-fit) — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [x] [sprint:mobile] Raise primary controls to a 44px touch target below the md breakpoint — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [x] [sprint:mobile] (validation: Frontend) Run `npm --prefix code/frontend test` and `cd code/frontend && npm run build`.
 
@@ -179,6 +179,12 @@ Friction from the API-key gate when testing UI changes. Context, file list and b
 
 - [x] [sprint:testing] Accept a `?key=` bootstrap link on load, store it, and strip it from the URL — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
 - [x] [sprint:testing] Add an `AUTH_DISABLED` flag with an unauthenticated `/api/v1/auth/status` the UI reads instead of requiring a stored key — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
+
+## Sprint: navigation
+The active page is React state only, so a refresh always lands on Matches. Splitarr (`HashRouter`) and Curatarr (`#view` plus `hashchange`) already keep the page; this sprint brings the same behaviour without adding a router dependency.
+
+- [x] [sprint:navigation] Keep the current page across a refresh with hash routing — see [PLAN-hash-routing.md](.project_documents/PLAN-hash-routing.md).
+- [ ] [sprint:navigation] (validation: Frontend) Run `npm --prefix code/frontend test`.
 
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.

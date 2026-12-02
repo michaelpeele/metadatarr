@@ -6,8 +6,17 @@ import SourcesPage from './pages/SourcesPage'
 import ApiKeySetup from './components/ApiKeySetup'
 import { getApiKey, setApiKey, setOnUnauthorized, getAuthStatus, setAuthRequired } from './api'
 
+const PAGE_IDS = ['matches', 'sources', 'settings']
+const DEFAULT_PAGE = 'matches'
+
+function readPageFromHash() {
+  const raw = window.location.hash.replace(/^#/, '').replace(/^\//, '')
+  const id = raw.split('?')[0]
+  return PAGE_IDS.includes(id) ? id : DEFAULT_PAGE
+}
+
 function App() {
-  const [currentPage, setCurrentPage] = useState('matches')
+  const [currentPage, setCurrentPage] = useState(() => readPageFromHash())
   const [health, setHealth] = useState(null)
   const [loading, setLoading] = useState(true)
   const [hasApiKey, setHasApiKey] = useState(false)
@@ -60,6 +69,20 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+    const handleHashChange = () => setCurrentPage(readPageFromHash())
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
+  }, [])
+
+  const showPage = (page) => {
+    setCurrentPage(page)
+    const target = `#${page}`
+    if (window.location.hash !== target) {
+      window.location.hash = page
+    }
+  }
+
   const checkHealth = async () => {
     try {
       const res = await fetch('/api/health')
@@ -110,7 +133,7 @@ function App() {
 
             <nav className="flex gap-2">
               <button
-                onClick={() => setCurrentPage('matches')}
+                onClick={() => showPage('matches')}
                 aria-label="Matches"
                 title="Matches"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
@@ -123,7 +146,7 @@ function App() {
                 <span className="hidden sm:inline">Matches</span>
               </button>
               <button
-                onClick={() => setCurrentPage('sources')}
+                onClick={() => showPage('sources')}
                 aria-label="Sources"
                 title="Sources"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
@@ -136,7 +159,7 @@ function App() {
                 <span className="hidden sm:inline">Sources</span>
               </button>
               <button
-                onClick={() => setCurrentPage('settings')}
+                onClick={() => showPage('settings')}
                 aria-label="Settings"
                 title="Settings"
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
