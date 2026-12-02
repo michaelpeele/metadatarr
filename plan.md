@@ -184,7 +184,7 @@ Friction from the API-key gate when testing UI changes. Context, file list and b
 The active page is React state only, so a refresh always lands on Matches. Splitarr (`HashRouter`) and Curatarr (`#view` plus `hashchange`) already keep the page; this sprint brings the same behaviour without adding a router dependency.
 
 - [x] [sprint:navigation] Keep the current page across a refresh with hash routing — see [PLAN-hash-routing.md](.project_documents/PLAN-hash-routing.md).
-- [ ] [sprint:navigation] (validation: Frontend) Run `npm --prefix code/frontend test`.
+- [x] [sprint:navigation] (validation: Frontend) Run `npm --prefix code/frontend test`.
 
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
