@@ -4,7 +4,7 @@ import SettingsPage from './pages/SettingsPage'
 import MatchesPage from './pages/MatchesPage'
 import SourcesPage from './pages/SourcesPage'
 import ApiKeySetup from './components/ApiKeySetup'
-import { getApiKey, setOnUnauthorized } from './api'
+import { getApiKey, setApiKey, setOnUnauthorized } from './api'
 
 function App() {
   const [currentPage, setCurrentPage] = useState('matches')
@@ -13,6 +13,18 @@ function App() {
   const [hasApiKey, setHasApiKey] = useState(false)
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('key')) {
+      const raw = params.get('key')
+      setApiKey(raw.trim())
+      params.delete('key')
+      const query = params.toString()
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + (query ? '?' + query : '') + window.location.hash,
+      )
+    }
     checkApiKey()
     checkHealth()
     setOnUnauthorized(() => setHasApiKey(false))

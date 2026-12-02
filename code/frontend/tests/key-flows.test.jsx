@@ -125,4 +125,29 @@ describe('API key flows', () => {
     ).toBeTruthy()
     expect(getApiKey()).toBeNull()
   })
+
+  it('bootstraps the API key from a ?key= link and strips it from the URL', async () => {
+    global.fetch.mockImplementation(async () => globalThis.jsonResponse([]))
+    window.history.replaceState({}, '', '/?key=abc&foo=bar#section')
+
+    render(<App />)
+
+    await waitFor(() => expect(getApiKey()).toBe('abc'))
+    expect(window.location.search).not.toContain('key')
+    expect(window.location.search).toContain('foo=bar')
+    expect(window.location.hash).toBe('#section')
+    expect(screen.queryByPlaceholderText('Enter your API key')).toBeNull()
+
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('renders the setup screen when no key is provided', async () => {
+    global.fetch.mockImplementation(async () => globalThis.jsonResponse([]))
+    window.history.replaceState({}, '', '/')
+
+    render(<App />)
+
+    expect(await screen.findByPlaceholderText('Enter your API key')).toBeTruthy()
+    expect(getApiKey()).toBeNull()
+  })
 })

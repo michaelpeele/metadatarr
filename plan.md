@@ -174,6 +174,12 @@ Phone and tablet layout work found by comparing this UI with splitarr's mobile p
 - [x] [sprint:mobile] Raise primary controls to a 44px touch target below the md breakpoint — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [x] [sprint:mobile] (validation: Frontend) Run `npm --prefix code/frontend test` and `cd code/frontend && npm run build`.
 
+## Sprint: local testing
+Friction from the API-key gate when testing UI changes. Context, file list and both flags: linked plan.
+
+- [x] [sprint:testing] Accept a `?key=` bootstrap link on load, store it, and strip it from the URL — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
+- [ ] [sprint:testing] Add an `AUTH_DISABLED` flag with an unauthenticated `/api/v1/auth/status` the UI reads instead of requiring a stored key — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
+
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
 
