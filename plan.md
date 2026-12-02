@@ -171,8 +171,8 @@ Phone and tablet layout work found by comparing this UI with splitarr's mobile p
 - [x] [sprint:mobile] Make poster card actions reachable on touch instead of hover-only — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [x] [sprint:mobile] Compact the header so the three nav buttons fit a 390px phone — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
 - [ ] [sprint:mobile] Add the iOS install metadata and safe-area insets (apple-touch-icon, theme-color, viewport-fit) — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
-- [ ] [sprint:mobile] Raise primary controls to a 44px touch target below the md breakpoint — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
-- [ ] [sprint:mobile] (validation: Frontend) Run `npm --prefix code/frontend test` and `cd code/frontend && npm run build`.
+- [x] [sprint:mobile] Raise primary controls to a 44px touch target below the md breakpoint — see [PLAN-mobile-layout.md](.project_documents/PLAN-mobile-layout.md).
+- [x] [sprint:mobile] (validation: Frontend) Run `npm --prefix code/frontend test` and `cd code/frontend && npm run build`.
 
 ## Release backlog — steps 9-12 (after all sprints)
 Alpha gate: do not start this section before sprints above are complete and production verified.
