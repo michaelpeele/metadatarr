@@ -183,6 +183,60 @@ describe('responsive layout contracts', () => {
     ).toBe(true)
   })
 
+  it('gives matches primary controls 44px touch targets at 390px', async () => {
+    window.innerWidth = 390
+    localStorage.setItem('metadatarr_api_key', 'test-key')
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy' })
+      }
+      if (pathname === '/api/v1/sources') {
+        return globalThis.jsonResponse([
+          { id: 1, name: 'Media', source_type: 'local', base_path: '/mnt/media' },
+        ])
+      }
+      if (pathname === '/api/v1/matches') {
+        return globalThis.jsonResponse([])
+      }
+      if (/^\/api\/v1\/sources\/\d+\/items$/.test(pathname)) {
+        return globalThis.jsonResponse({
+          items: [],
+          total_items: 0,
+          matched_count: 0,
+          unmatched_count: 0,
+        })
+      }
+      return globalThis.jsonResponse({})
+    })
+
+    render(<App />)
+
+    const movieToggle = await screen.findByRole('button', { name: 'Movies' })
+    const tvToggle = screen.getByRole('button', { name: 'TV Shows' })
+    for (const toggle of [movieToggle, tvToggle]) {
+      expect(toggle.className).toContain('min-h-[44px]')
+      expect(toggle.className).toContain('md:min-h-0')
+    }
+
+    const refresh = screen.getByTitle('Refresh matches')
+    expect(refresh.className).toContain('min-h-[44px]')
+    expect(refresh.className).toContain('min-w-[44px]')
+    expect(refresh.className).toContain('md:min-h-0')
+    expect(refresh.className).toContain('md:min-w-0')
+
+    const sourceSelect = screen.getByRole('combobox')
+    expect(sourceSelect.className).toContain('min-h-[44px]')
+    expect(sourceSelect.className).toContain('md:min-h-0')
+
+    const allChip = screen.getByRole('button', { name: 'All' })
+    expect(allChip.className).toContain('filter-chip')
+    expect(allChip.className).toContain('min-h-[44px]')
+    expect(allChip.className).toContain('min-w-[44px]')
+    expect(allChip.className).toContain('md:min-h-0')
+    expect(allChip.className).toContain('md:min-w-0')
+  })
+
   it('uses tablet grid classes and a viewport-bounded modal at 820px', async () => {
     window.innerWidth = 820
     global.fetch.mockImplementation(async () =>

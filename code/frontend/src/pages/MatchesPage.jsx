@@ -101,7 +101,7 @@ function MatchesPage() {
             <select
               value={selectedSource || ''}
               onChange={(e) => setSelectedSource(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:outline-none focus:border-emerald-500 transition-colors"
+              className="w-full min-h-[44px] md:min-h-0 px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:outline-none focus:border-emerald-500 transition-colors"
             >
               {sources.map((source) => (
                 <option key={source.id} value={source.id}>
@@ -119,7 +119,7 @@ function MatchesPage() {
             <div className="flex gap-1 bg-slate-900 rounded-lg p-1 border border-slate-600">
               <button
                 onClick={() => setMediaType('movie')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   mediaType === 'movie'
                     ? 'bg-emerald-500 text-white'
                     : 'text-slate-400 hover:text-slate-200'
@@ -130,7 +130,7 @@ function MatchesPage() {
               </button>
               <button
                 onClick={() => setMediaType('tv')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   mediaType === 'tv'
                     ? 'bg-emerald-500 text-white'
                     : 'text-slate-400 hover:text-slate-200'
@@ -156,7 +156,7 @@ function MatchesPage() {
                 <button
                   key={opt.key}
                   onClick={() => setFilter(opt.key)}
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  className={`filter-chip min-h-[44px] md:min-h-0 min-w-[44px] md:min-w-0 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                     filter === opt.key
                       ? 'bg-emerald-500 text-white'
                       : 'text-slate-400 hover:text-slate-200'
@@ -173,7 +173,7 @@ function MatchesPage() {
             <button
               onClick={loadMatches}
               disabled={refreshing}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-600 transition-colors disabled:opacity-50"
+              className="refresh-icon-button flex items-center gap-1.5 min-h-[44px] md:min-h-0 min-w-[44px] md:min-w-0 px-3 py-2 bg-slate-900 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-600 transition-colors disabled:opacity-50"
               title="Refresh matches"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />

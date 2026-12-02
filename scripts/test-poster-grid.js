@@ -58,4 +58,17 @@ assert.match(indexCss, /\.poster-actions\s*\{[^}]*opacity:\s*1/)
 assert.match(poster, /min-h-\[44px\]/)
 assert.match(poster, /min-w-\[44px\]/)
 
+assert.match(indexCss, /@media\s*\(max-width:\s*767px\)/)
+assert.match(
+  indexCss,
+  /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*?button\s*,\s*select\s*,\s*input\s*\{[^}]*min-height:\s*44px/,
+)
+assert.match(indexCss, /\.filter-chip\s*,\s*\.refresh-icon-button\s*\{[^}]*min-width:\s*44px/)
+assert.match(matchesPage, /filter-chip/)
+assert.match(matchesPage, /refresh-icon-button/)
+assert.match(matchesPage, /min-h-\[44px\]/)
+assert.match(matchesPage, /min-w-\[44px\]/)
+assert.match(matchesPage, /md:min-h-0/)
+assert.match(matchesPage, /md:min-w-0/)
+
 console.log('poster grid tests passed')

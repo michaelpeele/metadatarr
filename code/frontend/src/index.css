@@ -22,3 +22,15 @@ body {
     background: rgba(0, 0, 0, .45);
   }
 }
+@media (max-width: 767px) {
+  button,
+  select,
+  input {
+    min-height: 44px;
+  }
+
+  .filter-chip,
+  .refresh-icon-button {
+    min-width: 44px;
+  }
+}
