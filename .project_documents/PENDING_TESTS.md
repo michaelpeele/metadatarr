@@ -16,6 +16,7 @@
 - [x] Movie detail: full response returned and cached (stubbed provider, offline)
 - [x] TV show / season / episode: full responses returned and cached through TV detail payload fields. Dedicated season/episode routes or fields are not present in the current API.
 - [x] Image proxy: returns image with correct content-type (pre-seeded cache file, no network)
+- [x] Webhooks: authenticated CRUD/test routes, 401 without key, masked + Fernet-encrypted signing secrets, SSRF rejection and private-target opt-in, test-send delivery id/status (`test_runtime_webhooks.py`)
 - [ ] [moved to `sprint:release-prep`] All endpoints: reject requests without valid API key (401). Missing-key and invalid/revoked-key 401 behavior is covered for the auth runtime path, and static route coverage checks auth dependencies. Parameterized runtime coverage across every protected endpoint remains.
 - [ ] [moved to `sprint:release-prep`] All endpoints: reject requests with revoked API key (401). Revoked-key 401 is covered for the auth runtime path. Parameterized runtime coverage across every protected endpoint remains.
 
@@ -24,6 +25,7 @@
 - [ ] [moved to `sprint:release-prep`] Cache hit count increments correctly. No hit-count field exists in the data model or API.
 - [x] Purge: clears all entries (service/model layer; no purge API endpoint exists)
 - [x] Purge by type: clears only specified content type (service/model layer; no purge API endpoint exists)
+- [x] Cache writes emit one `cache.updated` delivery per active subscription from lazy fetch, bulk import, and background refresh; reads emit none; disabled default creates no rows or network calls
 
 ### Auth
 - [x] Generate new API key: old key invalidated
@@ -40,6 +42,7 @@
 ### UI
 - [x] Poster view: filters work (All/Matched/Unmatched, type, source)
 - [x] Settings: API key view/generate/revoke works
+- [x] Settings: Webhook Notifications card lists subscriptions with masked secrets, creates, tests, deletes, and saves webhook settings separately from the main settings payload (`webhooks.test.jsx`)
 - [ ] [moved to `sprint:release-prep`] Settings: provider TMDB key save + test connection. TMDB key save and masked-key handling are covered. No test-connection action exists in the current UI or API.
 - [ ] [moved to `sprint:release-prep`] Settings: cache stats display and purge works. Cache cleanup result display is covered. Cache stats display and purge-all action do not exist in the current UI or API.
 - [x] Mobile view (320px–576px):

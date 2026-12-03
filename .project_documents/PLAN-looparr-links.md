@@ -14,6 +14,6 @@ Make GitHub and Docker buttons appear on the MetaDatarr project card in Looparr.
 For `ghcr.io/michaelpeele/metadatarr`, use `https://github.com/users/michaelpeele/packages/container/package/metadatarr`. Raw GHCR redirects to a malformed 404 URL.
 
 ## Acceptance criteria
-- [ ] Looparr project config has both URLs.
+- [x] Looparr project config has both URLs.
 - [ ] GitHub button opens lowercase repo.
 - [ ] Docker button opens container package page.

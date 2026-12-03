@@ -121,6 +121,11 @@ docker exec ts-metadatarr tailscale serve status
 Send `Authorization: Bearer <key>` on every `/api/v1/*` request. `GET /health`
 is the only public route and is not under `/api/v1`.
 
+Set `AUTH_DISABLED=true` in `code/.env` to run without the key gate for a
+self-hosted instance reachable only over Tailscale: the UI then skips the key
+screen (showing an `Auth disabled` badge) and every `/api/v1/*` route accepts
+unauthenticated requests. Default is `false`.
+
 The examples below use these shell variables. Replace the placeholder key;
 never paste a real key into documentation or shell history.
 
@@ -169,6 +174,11 @@ AUTH=(-H "Authorization: Bearer $API_KEY")
 | `GET` | `/cache-refresh/status` | Cache refresh job state and counters |
 | `GET` | `/request-log/stats` | Request-log volume and retention config |
 | `POST` | `/request-log/purge` | Runs retention now; returns `deleted` |
+| `GET` | `/webhooks` | Lists subscriptions with masked signing secrets |
+| `POST` | `/webhooks` | 201; body: `url`, optional `description`, `signing_secret`, `is_active` |
+| `PATCH` | `/webhooks/{id}` | Updates URL, description, active flag, or signing secret |
+| `DELETE` | `/webhooks/{id}` | 204; also removes that subscription's delivery rows |
+| `POST` | `/webhooks/{id}/test` | Sends one test delivery; returns `delivery_id` and `status` |
 
 ### Authentication
 
@@ -249,8 +259,10 @@ curl -sS -X POST \
 
 `PATCH /settings` accepts provider keys (`tmdb_api_key`, `tvdb_api_key`,
 `omdb_api_key`, `anilist_api_key`), `enabled_providers`, `cache_ttl_days`,
-`image_cache_enabled`, and the `cache_refresh_*` fields. Responses mask stored
-provider keys.
+`image_cache_enabled`, the `cache_refresh_*` fields, and the webhook fields
+`webhooks_enabled`, `webhook_timeout_seconds`, `webhook_max_attempts`,
+`webhook_retry_backoff_seconds`, and `webhook_allow_private_targets`. Responses
+mask stored provider keys and webhook signing secrets.
 
 ```bash
 curl -sS "${API_BASE}/settings" "${AUTH[@]}"
@@ -261,6 +273,94 @@ curl -sS -X POST "${API_BASE}/settings/cache/cleanup" "${AUTH[@]}"
 ```
 
 The cleanup response is `{"deleted_count": <number>}`.
+
+### Webhooks
+
+Webhooks are **disabled by default**. With defaults, cache writes make no
+outbound network call and create no delivery rows. Enable them through
+`PATCH /settings` (`{"webhooks_enabled": true}`) or the `WEBHOOKS_ENABLED=true`
+environment fallback.
+
+`CacheService.set_cached_metadata` is the only emitter. Lazy metadata fetches,
+bulk imports, and background cache refreshes all route through it, so each
+successful cache write creates exactly one `webhook_deliveries` row per active
+subscription after the cache commit. Reads never emit. A delivery runs in an
+`asyncio` background task, so it never blocks the cache write or the request
+that triggered it.
+
+```bash
+# Create a subscription. A signing secret is generated if omitted.
+curl -sS -X POST "${API_BASE}/webhooks" "${AUTH[@]}" \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://consumer.example/hooks/metadatarr","description":"Library sync","signing_secret":"replace-with-shared-secret"}'
+
+curl -sS "${API_BASE}/webhooks" "${AUTH[@]}"
+curl -sS -X PATCH "${API_BASE}/webhooks/1" "${AUTH[@]}" \
+  -H 'Content-Type: application/json' -d '{"is_active":false}'
+curl -sS -X POST "${API_BASE}/webhooks/1/test" "${AUTH[@]}"
+curl -sS -X DELETE "${API_BASE}/webhooks/1" "${AUTH[@]}"
+```
+
+Signing secrets are encrypted at rest with the provider-key Fernet path and are
+only ever returned masked. Store the secret you supplied; the API does not
+return plaintext secrets.
+
+Every delivery POSTs the exact stored JSON body with these headers:
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `X-MetaDatarr-Event` | `cache.updated` |
+| `X-MetaDatarr-Delivery` | Delivery UUID |
+| `X-MetaDatarr-Signature` | `sha256=<hex HMAC-SHA256 of the raw body>` |
+
+Payload:
+
+```json
+{
+  "event": "cache.updated",
+  "delivery_id": "6a1e1f8c-6d9d-4f6f-9a2f-0f0f7e6c4b1a",
+  "provider": "tmdb",
+  "media_type": "movie",
+  "provider_item_id": 603,
+  "fetched_at": "2026-01-01T00:00:00",
+  "expires_at": "2026-01-31T00:00:00",
+  "occurred_at": "2026-01-01T00:00:05"
+}
+```
+
+Verify the signature against the raw request body before parsing it:
+
+```python
+import hashlib
+import hmac
+
+def verify(secret: str, raw_body: bytes, signature_header: str) -> bool:
+    expected = "sha256=" + hmac.new(
+        secret.encode("utf-8"), raw_body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
+```
+
+Delivery uses `httpx.AsyncClient` with redirects disabled and a short timeout.
+Network errors, `429`, and `5xx` responses are retried with exponential backoff
+until `WEBHOOK_MAX_ATTEMPTS` is reached; other `4xx` responses are final. Every
+attempt updates the delivery row (`attempt_count`, `response_status`, `error`,
+`status`, timestamps).
+
+Target URLs must be `http` or `https`, must not contain username/password
+userinfo, and are resolved before every delivery. Loopback, private, link-local,
+multicast, reserved, and unspecified addresses are rejected unless
+`webhook_allow_private_targets` / `WEBHOOK_ALLOW_PRIVATE_TARGETS` is enabled for
+a deliberately local receiver.
+
+Webhook configuration names and defaults:
+
+- `WEBHOOKS_ENABLED=true|false` (default `false`)
+- `WEBHOOK_TIMEOUT_SECONDS` (default `5`, range `1`-`30`)
+- `WEBHOOK_MAX_ATTEMPTS` (default `3`, range `1`-`10`)
+- `WEBHOOK_RETRY_BACKOFF_SECONDS` (default `2`, range `0`-`300`)
+- `WEBHOOK_ALLOW_PRIVATE_TARGETS=true|false` (default `false`)
 
 ### Image proxy
 
@@ -357,6 +457,10 @@ put keys in image layers, or paste them into logs.
   `CODEBASE_ROOT` — deploy-only names; see the template for the full list.
 - Provider credentials use `TVDB_API_KEY`, `TVDB_PIN`, `OMDB_API_KEY`, and
   `ANILIST_API_KEY`; TMDB uses `INITIAL_API_KEY` as its environment fallback.
+- Webhook controls use `WEBHOOKS_ENABLED`, `WEBHOOK_TIMEOUT_SECONDS`,
+  `WEBHOOK_MAX_ATTEMPTS`, `WEBHOOK_RETRY_BACKOFF_SECONDS`, and
+  `WEBHOOK_ALLOW_PRIVATE_TARGETS`; all are disabled/off by default and can also
+  be changed through `/settings`.
 - Encryption keys use `PLEX_TOKEN_ENCRYPTION_KEY` and
   `PROVIDER_KEY_ENCRYPTION_KEY`; TMDB has no separate environment variable.
 
@@ -418,6 +522,7 @@ Set `CODEBASE_ROOT` in `.env` to mount your local codebase.
 - Revoke keys via `DELETE /api/v1/auth/keys`
 - Per-key request quotas are in-memory fixed windows keyed by a SHA-256 digest of the active key. Configure `RATE_LIMIT_PER_KEY_ENABLED` (default `true`), `RATE_LIMIT_PER_KEY_MAX_REQUESTS` (default `300`), and `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` (default `60`). Only one API key is active, so authenticated traffic shares one bucket until rotation or revocation clears it. Counters are per-process and reset on restart.
 - Provider API keys saved in Settings (`tmdb_api_key`, `tvdb_api_key`, `omdb_api_key`, `anilist_api_key`) are encrypted at rest with Fernet. Set `PROVIDER_KEY_ENCRYPTION_KEY` in the backend environment to a Fernet key, for example generated with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Writes fail if the key is missing or invalid; never remove or change it after keys are saved (rotation is not supported). Keys remain masked in `GET /settings` and decrypt transparently when providers are constructed.
+- Outbound webhook targets are SSRF-guarded by default: only `http`/`https`, no userinfo, and every resolved address must be public. Loopback/private/link-local/multicast/reserved/unspecified targets require the explicit `webhook_allow_private_targets` opt-in. Webhook bodies are HMAC-SHA256 signed with the encrypted subscription secret; secrets stay encrypted at rest and masked in API responses.
 - CORS uses an explicit allow-list via `CORS_ALLOWED_ORIGINS` (comma-separated origins) rather than the `*` wildcard, and credentials are supported for those origins. The default allows the Tailscale HTTPS origin (`https://metadatarr.tail0307d.ts.net`) and local development (`http://localhost:5253`, `http://127.0.0.1:5253`); the packaged same-origin UI served by nginx is unaffected. Setting the variable to an empty value fails closed and refuses to start.
 
 ## Request logging & retention

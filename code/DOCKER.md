@@ -60,6 +60,26 @@ code/
 - **Purpose:** AI agent with Docker + codebase access
 - **Usage:** `COMPOSE_PROFILES=doctor docker compose up -d`
 
+## Runtime hardening
+
+The `metadatarr` container runs nginx and uvicorn as uid/gid `10001:10001`.
+The image uses a read-only rootfs, so Python writes nothing to the image layer.
+Only these paths are writable:
+
+- `/data` — named `metadatarr_data` volume for the SQLite database and image cache.
+- `/tmp` — `size=64m,mode=1777,uid=10001,gid=10001` tmpfs.
+- `/var/cache/nginx` — `size=64m,mode=700,uid=10001,gid=10001` tmpfs for nginx temp files.
+
+nginx writes access and error logs to stdout/stderr. Its pid and temp files stay in tmpfs.
+The Tailscale sidecar and optional `doctor` profile keep their existing privileges.
+No app ports published: `5252` and `5253` stay inside the Tailscale network; only the sidecar publishes host ports.
+
+For existing installs, migrate volume ownership before starting the hardened image:
+
+```bash
+docker run --rm -v metadatarr_data:/data alpine:3.20 sh -c 'chown -R 10001:10001 /data && chmod -R u+rwX /data'
+```
+
 ## Quick Start
 
 1. **Configure environment:**
@@ -124,6 +144,7 @@ and `TS_SERVE_CONFIG`) are listed there alongside all backend `Settings` names.
 - `WEB_PORT` — Local HTTP port mapping (default: 5253)
 - `TS_CERT_DOMAIN` — Override auto-detected Tailscale domain
 - `INITIAL_API_KEY` — canonical name for the API key pre-seeded on first boot (generated if omitted)
+- `AUTH_DISABLED` — set `true` to disable the API-key gate entirely (UI skips the key screen, all `/api/v1/*` requests are unauthenticated). Default `false`; only use it on a private tailnet.
 - `METADATARR_INITIAL_API_KEY` — **deprecated** deploy alias of `INITIAL_API_KEY`, still accepted by compose and the start scripts
 - `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`
 - `IMAGE_CACHE_DIR` — defaults to `/data/image_cache`

@@ -86,6 +86,59 @@ class RequestLog(Base):
     )
 
 
+class WebhookSubscription(Base):
+    """Outbound consumer subscription for cache-updated notifications."""
+
+    __tablename__ = "webhook_subscriptions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    url = Column(Text, nullable=False)
+    description = Column(String(500), nullable=True)
+    signing_secret = Column(Text, nullable=False)  # Fernet-encrypted at rest
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    deliveries = relationship(
+        "WebhookDelivery",
+        back_populates="subscription",
+        cascade="all, delete-orphan",
+    )
+
+
+class WebhookDelivery(Base):
+    """One row per attempted webhook event delivery."""
+
+    __tablename__ = "webhook_deliveries"
+
+    id = Column(String(36), primary_key=True)  # stable UUID string
+    subscription_id = Column(
+        Integer,
+        ForeignKey("webhook_subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    event_type = Column(String(50), nullable=False, default="cache.updated")
+    media_type = Column(String(20), nullable=False)
+    provider = Column(String(20), nullable=False)
+    provider_item_id = Column(Integer, nullable=False)
+    payload = Column(Text, nullable=False)  # exact JSON request body
+    status = Column(String(20), nullable=False, default="pending")
+    attempt_count = Column(Integer, nullable=False, default=0)
+    response_status = Column(Integer, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+    subscription = relationship("WebhookSubscription", back_populates="deliveries")
+
+    __table_args__ = (
+        Index('ix_webhook_deliveries_subscription', 'subscription_id'),
+        Index('ix_webhook_deliveries_status', 'status'),
+        Index('ix_webhook_deliveries_created_at', 'created_at'),
+    )
+
+
 class CachedImage(Base):
     __tablename__ = "cached_images"
     

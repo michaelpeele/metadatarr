@@ -458,18 +458,36 @@ providers (
 
 ### 7.7 Request Log
 
+One row per handled request, written by `RequestLogMiddleware` for stats. The
+path is stored without its query string; raw API keys and secrets are never
+persisted.
+
 ```sql
 request_log (
-    id              INTEGER PRIMARY KEY,
-    timestamp       DATETIME NOT NULL,
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    method          TEXT NOT NULL,          -- e.g. GET, POST
+    path            TEXT NOT NULL,          -- path only, no query string
+    status_code     INTEGER NOT NULL,
+    latency_ms      INTEGER,
     api_key_id      INTEGER REFERENCES api_keys(id),
-    provider        TEXT NOT NULL,
-    endpoint        TEXT NOT NULL,
-    cache_hit       BOOLEAN NOT NULL,
-    response_ms     INTEGER,
-    response_size   INTEGER
+    client_host     TEXT,
+    created_at      DATETIME NOT NULL
 )
 ```
+
+Indexed on `created_at` for retention sweeps.
+
+#### 7.7.1 Retention / rotation
+
+- **Age-based:** rows older than `REQUEST_LOG_RETENTION_DAYS` are deleted.
+- **Count-based:** the oldest rows beyond `REQUEST_LOG_MAX_ROWS` are deleted.
+- Deletes run in bounded batches (`REQUEST_LOG_BATCH_SIZE`) with a commit per
+  batch and a hard iteration cap, so one sweep never holds a long SQLite write
+  lock.
+- Sweeps run once at startup and then every
+  `REQUEST_LOG_SWEEP_INTERVAL_MINUTES`, off the request path.
+- Logging is fail-open: a logging failure never turns a request into a 500.
+- `REQUEST_LOG_ENABLED=false` disables both recording and retention.
 
 ### 7.7.1 Settings (UI-overridable values)
 
@@ -647,6 +665,11 @@ documented in the README.md when the project reaches implementation.
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window in seconds |
 | `RATE_LIMIT_EXEMPT_PATHS` | `/health,/docs,/redoc,/openapi.json` | Paths exempt from rate limiting |
 | `RATE_LIMIT_TRUST_PROXY` | `false` | Trust forwarded client headers |
+| `REQUEST_LOG_ENABLED` | `true` | Record one request-log row per request |
+| `REQUEST_LOG_RETENTION_DAYS` | `30` | Delete request-log rows older than this |
+| `REQUEST_LOG_MAX_ROWS` | `100000` | Trim request-log rows beyond this count |
+| `REQUEST_LOG_SWEEP_INTERVAL_MINUTES` | `60` | Retention sweep interval |
+| `REQUEST_LOG_BATCH_SIZE` | `1000` | Rows deleted per retention batch |
 | `RATE_LIMIT_PER_KEY_ENABLED` | `true` | Enable per-key request quotas |
 | `RATE_LIMIT_PER_KEY_MAX_REQUESTS` | `300` | Requests per key per fixed window |
 | `RATE_LIMIT_PER_KEY_WINDOW_SECONDS` | `60` | Per-key quota window in seconds |

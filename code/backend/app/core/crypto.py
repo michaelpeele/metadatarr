@@ -35,6 +35,27 @@ def encrypt_provider_key(value: str) -> str:
     return provider_key_cipher().encrypt(value.encode("utf-8")).decode("utf-8")
 
 
+def encrypt_webhook_secret(value: str) -> str:
+    """Encrypt a webhook signing secret before it is persisted."""
+    return provider_key_cipher().encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_webhook_secret(value: Optional[str]) -> Optional[str]:
+    """Decrypt a stored webhook signing secret.
+
+    Unlike provider keys there is no legacy plaintext path: every webhook row is
+    new, so an undecryptable token is always a configuration error.
+    """
+    if value is None:
+        return None
+
+    cipher = provider_key_cipher()
+    try:
+        return cipher.decrypt(value.encode("utf-8")).decode("utf-8")
+    except (InvalidToken, ValueError, UnicodeDecodeError) as exc:
+        raise RuntimeError("Webhook signing secret cannot be decrypted") from exc
+
+
 def _looks_like_fernet_token(value: str) -> bool:
     try:
         raw = base64.urlsafe_b64decode(value.encode("ascii"))

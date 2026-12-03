@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth, sources, metadata, matches, settings as settings_router, images, plex,
-    cache_refresh, request_log,
+    cache_refresh, request_log, webhooks as webhooks_router,
 )
 
 # ``import`` is a Python keyword, so the router must be loaded by module name.
@@ -22,3 +22,4 @@ api_router.include_router(plex.router, prefix="/plex", tags=["plex"])
 api_router.include_router(import_router.router, prefix="/import", tags=["import"])
 api_router.include_router(cache_refresh.router, prefix="/cache-refresh", tags=["cache-refresh"])
 api_router.include_router(request_log.router, prefix="/request-log", tags=["request-log"])
+api_router.include_router(webhooks_router.router, prefix="/webhooks", tags=["webhooks"])

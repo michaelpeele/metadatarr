@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from sqlalchemy import delete, exists, select
@@ -15,6 +16,8 @@ from app.services.providers import (
     TMDB_BASE_URL,
     TMDB_IMAGE_BASE_URL,
 )
+
+logger = logging.getLogger(__name__)
 
 # Re-exported for existing imports (api/v1/images.py, tests, external callers).
 __all__ = [
@@ -113,6 +116,25 @@ class CacheService:
         
         await self.db.commit()
         await self.db.refresh(cached)
+
+        # Single emission point for lazy fetch, bulk import, and background
+        # refresh. Delivery setup never fails the cache write.
+        try:
+            from app.services.webhooks import emit_cache_write_event
+
+            await emit_cache_write_event(
+                media_type=media_type,
+                provider=provider,
+                provider_item_id=tmdb_id,
+                fetched_at=cached.fetched_at or datetime.utcnow(),
+                expires_at=cached.expires_at,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Webhook event setup failed for %s/%s/%s (%s)",
+                media_type, tmdb_id, provider, type(exc).__name__,
+            )
+
         return cached
     
     async def record_metadata_access(
