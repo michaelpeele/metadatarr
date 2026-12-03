@@ -13,7 +13,12 @@ from app.core.session import (
     verify_credentials,
 )
 from app.services.auth import AuthService, key_identity
-from app.services.rate_limit import clear_key_rate_limit
+from app.services.rate_limit import (
+    check_login_rate_limit,
+    clear_key_rate_limit,
+    clear_login_rate_limit,
+    client_identity,
+)
 
 router = APIRouter()
 
@@ -72,12 +77,25 @@ async def login(payload: LoginRequest, request: Request, response: Response):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="UI login is not configured",
         )
+
+    # Throttle before verifying so guessing costs an attempt even when the
+    # password is wrong; a successful login clears the counter.
+    client_id = client_identity(request)
+    allowed, retry_after = check_login_rate_limit(client_id)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     if not verify_credentials(payload.username, payload.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
         )
 
+    clear_login_rate_limit(client_id)
     _set_session_cookie(response, request, payload.username)
     return {"authenticated": True}
 

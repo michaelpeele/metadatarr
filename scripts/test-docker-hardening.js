@@ -142,7 +142,14 @@ assert.ok(
   nginx.includes('proxy_set_header X-Forwarded-Proto $forwarded_proto;'),
   'nginx overwrites X-Forwarded-Proto with the internal scheme',
 );
-for (const name of ['AUTH_DISABLED', 'ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH', 'SESSION_SECRET']) {
+for (const name of [
+  'AUTH_DISABLED',
+  'ADMIN_USERNAME',
+  'ADMIN_PASSWORD_HASH',
+  'SESSION_SECRET',
+  'LOGIN_MAX_ATTEMPTS',
+  'LOGIN_LOCKOUT_WINDOW_SECONDS',
+]) {
   assert.ok(
     app.includes(`${name}=\${${name}:-`),
     `${name} is not forwarded to the container`,

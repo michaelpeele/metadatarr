@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     SESSION_SECRET: Optional[str] = None
     SESSION_TTL_DAYS: int = Field(default=30, ge=1, le=365)
 
+    # Login throttling. Attempts are counted per client IP and a successful
+    # login clears the counter; defaults allow 5 attempts every 15 minutes.
+    LOGIN_MAX_ATTEMPTS: int = Field(default=5, ge=1)
+    LOGIN_LOCKOUT_WINDOW_SECONDS: int = Field(default=900, ge=1)
+
     # CORS: explicit, comma-separated allow-list of origins (wildcard is not used)
     CORS_ALLOWED_ORIGINS: str = "https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253"
 

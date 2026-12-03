@@ -123,6 +123,11 @@ flow and `5252` healthcheck stay unchanged. No new host ports are published.
 Tailscale manages certificates under `${TS_DATA_DIR}/certs`. Never commit those
 certificates or `code/tailscale-data/`; both are runtime-only.
 
+The template serves HTTPS to the tailnet only: it deliberately contains no
+`AllowFunnel` entry, so the UI is never published to the internet. Enabling
+Funnel is a separate, explicit decision (`tailscale funnel --bg --https=443 5253`)
+and should be paired with the login credential above.
+
 Verify HTTPS:
 
 ```bash
@@ -148,6 +153,7 @@ and `TS_SERVE_CONFIG`) are listed there alongside all backend `Settings` names.
 - `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` — enable the browser UI login (signed `HttpOnly` session cookie). Generate the hash with `python3 scripts/hash-ui-password.py`; unset means the UI asks for an API key instead
 - `SESSION_SECRET` — signs session cookies; use a long random value (falls back to `PROVIDER_KEY_ENCRYPTION_KEY` when unset)
 - `SESSION_TTL_DAYS` — session lifetime in days (default: `30`, refreshed on each UI load)
+- `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_WINDOW_SECONDS` — lock a client IP out of `/api/v1/auth/login` after N attempts in the window (defaults `5` / `900`), returning `429` with `Retry-After`. Tailscale proxies every browser from one address, so on this deployment it behaves as a single global lockout
 - `METADATARR_INITIAL_API_KEY` — **deprecated** deploy alias of `INITIAL_API_KEY`, still accepted by compose and the start scripts
 - `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`
 - `IMAGE_CACHE_DIR` — defaults to `/data/image_cache`

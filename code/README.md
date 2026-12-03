@@ -109,6 +109,9 @@ TLS on `443` and proxies to nginx on `127.0.0.1:5253`. nginx stays HTTP-only on
 Tailscale manages certificates under `${TS_DATA_DIR}/certs`. Never commit those
 certs or `code/tailscale-data/`; both are runtime-only state.
 
+The serve template is tailnet-only: it carries no `AllowFunnel` entry, so the UI
+is not reachable from the internet unless you explicitly enable Funnel.
+
 Verify HTTPS and the active serve config:
 
 ```bash
@@ -134,6 +137,11 @@ python3 scripts/hash-ui-password.py
 Machine consumers keep using `Authorization: Bearer <key>`; sessions are never
 charged against per-key quotas. Without an admin account configured, the UI
 falls back to asking for an API key.
+
+`POST /api/v1/auth/login` is throttled: after `LOGIN_MAX_ATTEMPTS` attempts from
+one client IP within `LOGIN_LOCKOUT_WINDOW_SECONDS` (defaults `5` / `900`) it
+returns `429` with `Retry-After` and refuses even the correct password. A
+successful login clears the counter.
 
 Set `AUTH_DISABLED=true` instead to remove the key gate for every caller: the
 whole `/api/v1/*` surface accepts unauthenticated requests (badge reads

@@ -832,3 +832,5 @@ Current work follows root [plan.md](../plan.md):
 - [x] `tailscale serve status` and `tailscale funnel status` → `https://metadatarr.tail0307d.ts.net (tailnet only)`.
 
 **Result:** The UI logs in with a username/password session while API consumers keep bearer keys, nothing is reachable from the public internet, and the running instance serves the current source.
+
+**Follow-up (2026-12-03):** `/api/v1/auth/login` now throttles attempts per client IP — `LOGIN_MAX_ATTEMPTS` (5) within `LOGIN_LOCKOUT_WINDOW_SECONDS` (900), answering `429` with `Retry-After` and clearing the counter on success. The tracked `code/tailscale-serve.example.json` no longer enables Funnel and `scripts/test-https-config.js` asserts its absence, so copying the template cannot publish the UI.

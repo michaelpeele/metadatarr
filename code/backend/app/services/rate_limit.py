@@ -46,7 +46,8 @@ def _exempt_paths() -> List[str]:
     return [path.strip() for path in raw.split(",") if path.strip()]
 
 
-def _client_identity(request: Request) -> str:
+def client_identity(request: Request) -> str:
+    """Return the identity to bucket this request under."""
     if settings.RATE_LIMIT_TRUST_PROXY:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
@@ -130,6 +131,21 @@ def clear_key_rate_limit(identity: str) -> None:
     _buckets.pop(f"key:{identity}", None)
 
 
+def check_login_rate_limit(client_id: str, now: int | None = None) -> Tuple[bool, int]:
+    """Record one login attempt against the client's login quota."""
+    return _check_bucket(
+        f"login:{client_id}",
+        settings.LOGIN_MAX_ATTEMPTS,
+        settings.LOGIN_LOCKOUT_WINDOW_SECONDS,
+        now,
+    )
+
+
+def clear_login_rate_limit(client_id: str) -> None:
+    """Forget a client's attempts after a successful login."""
+    _buckets.pop(f"login:{client_id}", None)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Reject over-limit clients with HTTP 429; fail open on any limiter error."""
 
@@ -140,7 +156,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return False, 0
         if request.url.path in _exempt_paths():
             return False, 0
-        allowed, retry_after = check_rate_limit(_client_identity(request))
+        allowed, retry_after = check_rate_limit(client_identity(request))
         return (not allowed), retry_after
 
     async def dispatch(self, request: Request, call_next) -> Response:

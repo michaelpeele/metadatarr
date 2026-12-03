@@ -419,3 +419,42 @@ def test_auth_disabled_skips_per_key_quota(monkeypatch, client):
     assert first.status_code == 200
     assert second.status_code == 200
     assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
+
+
+def _attempt_login(client, password):
+    return client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": password},
+    )
+
+
+def test_login_locks_out_after_repeated_attempts(login_configured, client, monkeypatch):
+    monkeypatch.setattr(rate_limit.settings, "LOGIN_MAX_ATTEMPTS", 3)
+    monkeypatch.setattr(rate_limit.settings, "LOGIN_LOCKOUT_WINDOW_SECONDS", 900)
+
+    for _ in range(3):
+        assert _attempt_login(client, "wrong-password").status_code == 401
+
+    locked = _attempt_login(client, "wrong-password")
+    assert locked.status_code == 429
+    assert locked.json()["detail"] == "Too many login attempts"
+    assert int(locked.headers["Retry-After"]) >= 1
+    assert COOKIE_NAME not in locked.cookies
+
+    # The correct password is refused too while the client is locked out.
+    assert _attempt_login(client, login_configured).status_code == 429
+
+
+def test_successful_login_clears_the_attempt_counter(login_configured, client, monkeypatch):
+    monkeypatch.setattr(rate_limit.settings, "LOGIN_MAX_ATTEMPTS", 3)
+    monkeypatch.setattr(rate_limit.settings, "LOGIN_LOCKOUT_WINDOW_SECONDS", 900)
+
+    assert _attempt_login(client, "wrong-password").status_code == 401
+    assert _attempt_login(client, "wrong-password").status_code == 401
+    assert _attempt_login(client, login_configured).status_code == 200
+
+    # The counter reset, so the same client gets its full budget again.
+    assert _attempt_login(client, "wrong-password").status_code == 401
+    assert _attempt_login(client, "wrong-password").status_code == 401
+    assert _attempt_login(client, "wrong-password").status_code == 401
+    assert _attempt_login(client, "wrong-password").status_code == 429

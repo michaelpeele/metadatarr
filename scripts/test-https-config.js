@@ -34,10 +34,10 @@ assert.deepEqual(serveTemplate, {
       },
     },
   },
-  AllowFunnel: {
-    'metadatarr.tail0307d.ts.net:443': true,
-  },
 })
+
+// Funnel is opt-in only: the tracked template must never publish the UI.
+assert.ok(!('AllowFunnel' in serveTemplate), 'serve template still enables Funnel')
 
 // Backend and environment defaults allow the same three explicit origins.
 assert.ok(config.includes(`CORS_ALLOWED_ORIGINS: str = "${CORS_DEFAULT}"`))

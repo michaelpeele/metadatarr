@@ -106,8 +106,12 @@ keyless API callers still 401, `AUTH_DISABLED` still global. `key-flows.test.jsx
 `test-docker-hardening.js` asserts the compose passthroughs and that no proxy
 trust marker remains.
 
-**Security note.** One operator account: no registration, reset, invite, or
-lockout. The tailnet is not a substitute for the password once Funnel is on. Keep
+**Security note.** One operator account: no registration, reset, or invite.
+`/auth/login` is throttled per client IP (`LOGIN_MAX_ATTEMPTS`, default 5, per
+`LOGIN_LOCKOUT_WINDOW_SECONDS`, default 900) and a successful login clears the
+counter. Because Tailscale proxies every browser from one address, that throttle
+behaves as a single global lockout here. The tailnet is not a substitute for the
+password once Funnel is on. Keep
 `SESSION_SECRET` stable (rotating it signs every browser out) and keep `code/.env`
 out of git.
 
