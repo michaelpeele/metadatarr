@@ -170,7 +170,7 @@ describe('API key flows', () => {
     global.fetch.mockImplementation(async (input) => {
       const pathname = pathOf(input)
       if (pathname === '/api/v1/auth/status') {
-        return globalThis.jsonResponse({ auth_required: false })
+        return globalThis.jsonResponse({ auth_required: false, api_required: false })
       }
       if (pathname === '/api/health') {
         return globalThis.jsonResponse({ status: 'healthy', service: 'MetaDatarr' })
@@ -183,5 +183,42 @@ describe('API key flows', () => {
 
     await waitFor(() => expect(screen.queryByPlaceholderText('Enter your API key')).toBeNull())
     expect(screen.getByText('Auth disabled')).toBeTruthy()
+  })
+
+  it('asks for a username and password when UI login is configured', async () => {
+    let signedIn = false
+    global.fetch.mockImplementation(async (input, init = {}) => {
+      const pathname = pathOf(input)
+      const method = init.method || 'GET'
+      if (pathname === '/api/v1/auth/status') {
+        return globalThis.jsonResponse({
+          auth_required: !signedIn,
+          api_required: true,
+          login_required: true,
+          authenticated: signedIn,
+        })
+      }
+      if (pathname === '/api/v1/auth/login' && method === 'POST') {
+        signedIn = true
+        return globalThis.jsonResponse({ authenticated: true })
+      }
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy', service: 'MetaDatarr' })
+      }
+      return globalThis.jsonResponse([])
+    })
+    window.history.replaceState({}, '', '/')
+
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Username'), {
+      target: { value: 'admin' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/ }))
+
+    await waitFor(() => expect(requestWith('/api/v1/auth/login', 'POST')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByLabelText('Password')).toBeNull())
+    expect(screen.queryByPlaceholderText('Enter your API key')).toBeNull()
   })
 })

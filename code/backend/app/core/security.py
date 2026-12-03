@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.config import settings
+from app.core.session import session_from_request
 from app.services.auth import AuthService, key_identity
 from app.services.rate_limit import check_key_rate_limit
 
@@ -47,11 +48,19 @@ async def get_current_api_key(
     db: AsyncSession = Depends(get_db)
 ) -> str:
     """
-    Validate API key from Authorization header.
-    Expected format: Authorization: Bearer <api_key>
+    Accept a signed UI session cookie or an API key.
+
+    API key callers must send Authorization: Bearer <api_key>. UI sessions are
+    not charged against per-key quotas; they are only issued after a password
+    login.
     """
     if settings.AUTH_DISABLED:
         return "disabled"
+
+    session_user = session_from_request(request)
+    if session_user:
+        request.state.api_key_identity = f"session:{session_user}"
+        return "session"
 
     if not credentials:
         raise HTTPException(
@@ -71,6 +80,9 @@ async def optional_api_key(
 ) -> str | None:
     """Optional API key validation for endpoints that can work with or without auth."""
     if settings.AUTH_DISABLED:
+        return None
+
+    if session_from_request(request):
         return None
 
     if not credentials:

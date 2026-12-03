@@ -128,6 +128,27 @@ assert.match(nginx, /^\s*listen 5253;$/m, 'UI listener changed');
 assert.ok(nginx.includes('proxy_pass http://127.0.0.1:8000'), 'backend proxy changed');
 assert.ok(nginx.includes('proxy_pass http://127.0.0.1:5252/'), 'API proxy changed');
 
+// UI auth is a real credential checked by the app, not a proxy trust marker.
+assert.ok(
+  !nginx.includes('X-Metadatarr-UI'),
+  'nginx still carries a trust-marker header',
+);
+assert.match(
+  nginx,
+  /map \$http_x_forwarded_proto \$forwarded_proto/,
+  'nginx drops the original request scheme',
+);
+assert.ok(
+  nginx.includes('proxy_set_header X-Forwarded-Proto $forwarded_proto;'),
+  'nginx overwrites X-Forwarded-Proto with the internal scheme',
+);
+for (const name of ['AUTH_DISABLED', 'ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH', 'SESSION_SECRET']) {
+  assert.ok(
+    app.includes(`${name}=\${${name}:-`),
+    `${name} is not forwarded to the container`,
+  );
+}
+
 // Compose: read-only app container with only intended tmpfs; sidecars unchanged.
 assert.match(app, /^    read_only: true$/m, 'metadatarr is not read-only');
 assert.ok(

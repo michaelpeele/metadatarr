@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     INITIAL_API_KEY: Optional[str] = None
     AUTH_DISABLED: bool = False
 
+    # Browser UI login. Set ADMIN_USERNAME and ADMIN_PASSWORD_HASH to require a
+    # password instead of an API key for the UI; the session cookie keeps the
+    # browser signed in for SESSION_TTL_DAYS. API consumers keep using keys.
+    ADMIN_USERNAME: Optional[str] = None
+    ADMIN_PASSWORD_HASH: Optional[str] = None
+    SESSION_SECRET: Optional[str] = None
+    SESSION_TTL_DAYS: int = Field(default=30, ge=1, le=365)
+
     # CORS: explicit, comma-separated allow-list of origins (wildcard is not used)
     CORS_ALLOWED_ORIGINS: str = "https://metadatarr.tail0307d.ts.net,http://localhost:5253,http://127.0.0.1:5253"
 

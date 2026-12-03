@@ -145,6 +145,9 @@ and `TS_SERVE_CONFIG`) are listed there alongside all backend `Settings` names.
 - `TS_CERT_DOMAIN` — Override auto-detected Tailscale domain
 - `INITIAL_API_KEY` — canonical name for the API key pre-seeded on first boot (generated if omitted)
 - `AUTH_DISABLED` — set `true` to disable the API-key gate entirely (UI skips the key screen, all `/api/v1/*` requests are unauthenticated). Default `false`; only use it on a private tailnet.
+- `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` — enable the browser UI login (signed `HttpOnly` session cookie). Generate the hash with `python3 scripts/hash-ui-password.py`; unset means the UI asks for an API key instead
+- `SESSION_SECRET` — signs session cookies; use a long random value (falls back to `PROVIDER_KEY_ENCRYPTION_KEY` when unset)
+- `SESSION_TTL_DAYS` — session lifetime in days (default: `30`, refreshed on each UI load)
 - `METADATARR_INITIAL_API_KEY` — **deprecated** deploy alias of `INITIAL_API_KEY`, still accepted by compose and the start scripts
 - `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`
 - `IMAGE_CACHE_DIR` — defaults to `/data/image_cache`

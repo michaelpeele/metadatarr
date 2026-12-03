@@ -810,3 +810,25 @@ Current work follows root [plan.md](../plan.md):
 **Result:** User accounts / multi-user recorded as deferred with rationale and single-tenant evidence; `plan.md` deferred item ticked.
 
 ---
+
+## Session — UI login, funnel off, production deploy (2026-12-03)
+
+**Goal:** Replace the UI's API-key screen with username/password login, stop the public Funnel, and deploy the current source (webhook sprint + read-only/non-root image) to the running instance.
+
+**Implementation:**
+- [x] `app/core/session.py` (new): stdlib `scrypt` password hashing (`scrypt:<salt>:<digest>`, no `$` for Compose interpolation) and an HMAC-signed `metadatarr.auth` cookie — HttpOnly, `SameSite=lax`, 30 days with sliding renewal, `Secure` when the original request was HTTPS.
+- [x] `auth.py`: `POST /auth/login`, `POST /auth/logout`, and a four-field `GET /auth/status`; `security.py` accepts the session before bearer keys, so `/api/v1/*` consumers still authenticate with keys.
+- [x] `LoginPage.jsx` (new) plus the `App.jsx` gate and Sign out; `ApiKeySetup` stays as the fallback when no admin account is configured.
+- [x] Funnel off: removed `AllowFunnel` from the runtime `code/tailscale-data/serve.json`, reset the live serve config, and re-served `https://metadatarr.tail0307d.ts.net/` → `http://127.0.0.1:5253` tailnet-only.
+- [x] `code/backend/requirements.txt`: `sqlalchemy>=2.0.25` → `sqlalchemy[asyncio]>=2.0.25`. The fresh build resolved SQLAlchemy 2.1.9, which raises `ImportError` for the async engine without `greenlet`; the first deploy crash-looped on it.
+- [x] Data volume migrated off root (`chown -R 10001:10001 /data`), DB backed up to `/tmp/metadatarr.db.pre-login-deploy` first.
+
+**Verification evidence:**
+- [x] Backend `368 passed`, frontend `43 passed`, `vite build` ok, docker-hardening / https / env-secrets / plan-links contracts exit 0 — run on this change set.
+- [x] `docker compose build metadatarr` → built; container up and `healthy` with `read_only: true` and uid 10001.
+- [x] Served `/var/www/html` matches `code/frontend/dist` byte for byte: `index.html 5e6ef9bb…`, `assets/index-C-_bFplJ.js 08c17850…`, `assets/index-DbjtdMqv.css a507e2c4…`, `favicon.svg 0dc07903…`, `apple-touch-icon.png 2c015b8e…`.
+- [x] `GET /api/v1/auth/status` through nginx → `{"auth_required":true,"api_required":true,"login_required":true,"authenticated":false}`; `GET /api/v1/auth/keys/status` → 401 without a key.
+- [x] `POST /api/v1/auth/login` through the tailnet TLS listener → `HTTP/2 200`, `set-cookie: metadatarr.auth=…; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax; Secure`, body `{"authenticated":true}`.
+- [x] `tailscale serve status` and `tailscale funnel status` → `https://metadatarr.tail0307d.ts.net (tailnet only)`.
+
+**Result:** The UI logs in with a username/password session while API consumers keep bearer keys, nothing is reachable from the public internet, and the running instance serves the current source.

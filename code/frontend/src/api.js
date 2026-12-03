@@ -80,6 +80,27 @@ export const getAuthStatus = async () => {
   }
   return response.json()
 }
+export const login = async (username, password) => {
+  const response = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Login failed' }))
+    throw new Error(error.detail || `HTTP ${response.status}`)
+  }
+  return response.json()
+}
+
+export const logout = async () => {
+  const response = await fetch(`${API_BASE}/auth/logout`, { method: 'POST' })
+  if (!response.ok && response.status !== 204) {
+    throw new Error(`HTTP ${response.status}`)
+  }
+  return null
+}
+
 export const createApiKey = () => apiFetch('/auth/keys', { method: 'POST' })
 export const getKeyStatus = () => apiFetch('/auth/keys/status')
 export const revokeApiKey = () => apiFetch('/auth/keys', { method: 'DELETE' })

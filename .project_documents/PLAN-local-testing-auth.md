@@ -1,6 +1,6 @@
 # Local testing without the API key gate — implementation plan
 
-Status: not started.
+Status: implemented and deployed (2026-12-03); funnel off, tailnet-only HTTPS.
 Plan items: `Sprint: local testing` in `plan.md`.
 
 ## Problem
@@ -63,6 +63,58 @@ Authorization header succeeds, `GET /auth/status` reports
 `auth_required: false`, and per-key quota is not enforced; with the flag off,
 both 401 behaviours are unchanged. Frontend: assert `App` renders without the
 setup screen when the status endpoint reports `auth_required: false`.
+
+## Task 3 — username/password UI login, keyed API
+
+`AUTH_DISABLED` is all-or-nothing: opening the UI also unkeys Curatarr,
+Splitarr, and every other consumer. Trusting a proxy header to separate "UI"
+from "API" only covered the tailnet case, since LAN and Funnel traffic arrive
+without any identity header. This task replaces both with one real credential
+for people while machine consumers keep bearer keys — the pattern Curatarr uses
+(persistent `HttpOnly` cookie plus a separate token handler).
+
+**Files:** `code/backend/app/core/session.py` (new),
+`code/backend/app/core/config.py`, `code/backend/app/core/security.py`,
+`code/backend/app/api/v1/auth.py`, `code/frontend/src/App.jsx`,
+`code/frontend/src/api.js`, `code/frontend/src/components/LoginPage.jsx` (new),
+`code/docker-compose.yml`, `code/.env.example`, `scripts/hash-ui-password.py`
+(new).
+
+1. `session.py`: stdlib scrypt hashing (`scrypt:<salt>:<digest>`, colon-separated
+   so docker compose does not expand `$`), HMAC-signed session tokens, and
+   `session_from_request`.
+2. `config.py`: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`,
+   `SESSION_TTL_DAYS` (default 30).
+3. `security.py`: `get_current_api_key` accepts a valid session cookie before
+   falling back to the bearer key; sessions skip the per-key quota and are tagged
+   `session:<user>` on `request.state` for request logging.
+4. `auth.py`: `POST /auth/login` (sets the cookie, `Secure` when the request is
+   HTTPS), `POST /auth/logout`, and `GET /auth/status` reporting
+   `auth_required`, `api_required`, `login_required`, `authenticated`, with
+   sliding renewal on each status call.
+5. `App.jsx`: renders `LoginPage` while `login_required && !authenticated`, keeps
+   `ApiKeySetup` as the fallback when no admin account is configured, and adds a
+   `Sign out` action.
+6. Compose forwards the new names; `.env.example` documents them and
+   `scripts/hash-ui-password.py` generates the hash.
+
+**Tests.** `test_runtime_auth.py`: wrong password and unknown user rejected,
+login sets an `HttpOnly` cookie, the cookie unlocks `/v1` without charging the
+key quota, tampered and expired cookies rejected, logout clears the session,
+keyless API callers still 401, `AUTH_DISABLED` still global. `key-flows.test.jsx`:
+`App` shows the login form and reveals the app after signing in.
+`test-docker-hardening.js` asserts the compose passthroughs and that no proxy
+trust marker remains.
+
+**Security note.** One operator account: no registration, reset, invite, or
+lockout. The tailnet is not a substitute for the password once Funnel is on. Keep
+`SESSION_SECRET` stable (rotating it signs every browser out) and keep `code/.env`
+out of git.
+
+**Security note.** With the flag on, anything that reaches the UI vhost is an
+admin session. Keep the API consumers on the API vhost, leave Funnel off (the
+bypass is refused for Funnel requests, but the UI itself is still reachable), and
+never publish 5252.
 
 ## Risks
 

@@ -1,10 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_api_key
+from app.core.session import (
+    COOKIE_NAME,
+    issue_session,
+    login_configured,
+    session_from_request,
+    verify_credentials,
+)
 from app.services.auth import AuthService, key_identity
 from app.services.rate_limit import clear_key_rate_limit
 
@@ -23,10 +30,61 @@ class KeyStatusResponse(BaseModel):
 
 class AuthStatusResponse(BaseModel):
     auth_required: bool
+    api_required: bool
+    login_required: bool
+    authenticated: bool
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+def _set_session_cookie(response: Response, request: Request, username: str) -> None:
+    """Issue the persistent HttpOnly session cookie (30 days by default)."""
+    response.set_cookie(
+        COOKIE_NAME,
+        issue_session(username),
+        max_age=settings.SESSION_TTL_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
+        path="/",
+    )
 
 @router.get("/status", response_model=AuthStatusResponse)
-async def get_auth_status():
-    return AuthStatusResponse(auth_required=not settings.AUTH_DISABLED)
+async def get_auth_status(request: Request, response: Response):
+    """Report whether this browser needs to log in, and whether API keys are on."""
+    signed_in_user = session_from_request(request)
+    if signed_in_user:
+        # Sliding expiration: each UI load refreshes the 30-day window.
+        _set_session_cookie(response, request, signed_in_user)
+    return AuthStatusResponse(
+        auth_required=not (settings.AUTH_DISABLED or signed_in_user),
+        api_required=not settings.AUTH_DISABLED,
+        login_required=login_configured(),
+        authenticated=signed_in_user is not None,
+    )
+
+@router.post("/login")
+async def login(payload: LoginRequest, request: Request, response: Response):
+    """Exchange the configured username and password for a session cookie."""
+    if not login_configured():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="UI login is not configured",
+        )
+    if not verify_credentials(payload.username, payload.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+        )
+
+    _set_session_cookie(response, request, payload.username)
+    return {"authenticated": True}
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return None
 
 @router.post("/keys", response_model=KeyResponse, status_code=status.HTTP_201_CREATED)
 async def create_api_key(

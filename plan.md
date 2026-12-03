@@ -179,6 +179,7 @@ Friction from the API-key gate when testing UI changes. Context, file list and b
 
 - [x] [sprint:testing] Accept a `?key=` bootstrap link on load, store it, and strip it from the URL — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
 - [x] [sprint:testing] Add an `AUTH_DISABLED` flag with an unauthenticated `/api/v1/auth/status` the UI reads instead of requiring a stored key — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
+- [x] [sprint:testing] Replace the UI's API-key screen with username/password login (30-day sliding session cookie) while `/api/v1/*` consumers still authenticate with keys — see [PLAN-local-testing-auth.md](.project_documents/PLAN-local-testing-auth.md).
 
 ## Sprint: navigation
 The active page is React state only, so a refresh always lands on Matches. Splitarr (`HashRouter`) and Curatarr (`#view` plus `hashchange`) already keep the page; this sprint brings the same behaviour without adding a router dependency.

@@ -5,6 +5,7 @@ from starlette.requests import Request
 
 from app.api.v1.settings import mask_api_key
 from app.core.security import _validate_and_enforce_key_quota
+from app.core.session import COOKIE_NAME, hash_password
 from app.services import rate_limit
 from app.services.auth import AuthService, key_identity
 
@@ -242,7 +243,12 @@ def test_auth_status_reports_required_when_auth_enabled(monkeypatch, client):
     response = client.get("/v1/auth/status")
 
     assert response.status_code == 200
-    assert response.json() == {"auth_required": True}
+    assert response.json() == {
+        "auth_required": True,
+        "api_required": True,
+        "login_required": False,
+        "authenticated": False,
+    }
 
 
 def test_auth_status_reports_not_required_when_auth_disabled(monkeypatch, client):
@@ -252,7 +258,12 @@ def test_auth_status_reports_not_required_when_auth_disabled(monkeypatch, client
     response = client.get("/v1/auth/status")
 
     assert response.status_code == 200
-    assert response.json() == {"auth_required": False}
+    assert response.json() == {
+        "auth_required": False,
+        "api_required": False,
+        "login_required": False,
+        "authenticated": False,
+    }
 
 
 def test_auth_disabled_allows_requests_without_authorization(monkeypatch, client):
@@ -263,6 +274,137 @@ def test_auth_disabled_allows_requests_without_authorization(monkeypatch, client
     response = client.get("/v1/auth/keys/status")
 
     assert response.status_code == 200
+    assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
+
+
+LOGIN_USERNAME = "admin"
+LOGIN_PASSWORD = "correct horse battery staple"
+
+
+@pytest.fixture
+def login_configured(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", False)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", False)
+    monkeypatch.setattr("app.core.config.settings.ADMIN_USERNAME", LOGIN_USERNAME)
+    monkeypatch.setattr(
+        "app.core.config.settings.ADMIN_PASSWORD_HASH", hash_password(LOGIN_PASSWORD)
+    )
+    monkeypatch.setattr("app.core.config.settings.SESSION_SECRET", "test-session-secret")
+    return LOGIN_PASSWORD
+
+
+def test_auth_status_without_login_configured(monkeypatch, client):
+    monkeypatch.setattr("app.core.config.settings.AUTH_DISABLED", False)
+    monkeypatch.setattr("app.core.security.settings.AUTH_DISABLED", False)
+
+    response = client.get("/v1/auth/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "auth_required": True,
+        "api_required": True,
+        "login_required": False,
+        "authenticated": False,
+    }
+
+
+def test_login_rejects_wrong_password(login_configured, client):
+    response = client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": "wrong-password"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid username or password"
+    assert COOKIE_NAME not in response.cookies
+
+
+def test_login_rejects_unknown_username(login_configured, client):
+    response = client.post(
+        "/v1/auth/login",
+        json={"username": "someone-else", "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 401
+
+
+def test_login_sets_httponly_cookie_and_unlocks_api(login_configured, client):
+    response = client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    assert response.cookies.get(COOKIE_NAME)
+    assert "httponly" in response.headers["set-cookie"].lower()
+
+    status = client.get("/v1/auth/status").json()
+    assert status == {
+        "auth_required": False,
+        "api_required": True,
+        "login_required": True,
+        "authenticated": True,
+    }
+    assert client.get("/v1/auth/keys/status").status_code == 200
+
+
+def test_login_is_rejected_when_not_configured(client, monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.ADMIN_USERNAME", None)
+    monkeypatch.setattr("app.core.config.settings.ADMIN_PASSWORD_HASH", None)
+
+    response = client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "UI login is not configured"
+
+
+def test_tampered_session_cookie_is_rejected(login_configured, client):
+    client.cookies.set(COOKIE_NAME, "not-a-real-session")
+
+    assert client.get("/v1/auth/keys/status").status_code == 401
+    assert client.get("/v1/auth/status").json()["authenticated"] is False
+
+
+def test_expired_session_is_rejected(login_configured, client, monkeypatch):
+    assert client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": LOGIN_PASSWORD},
+    ).status_code == 200
+
+    monkeypatch.setattr("app.core.config.settings.SESSION_TTL_DAYS", 0)
+
+    assert client.get("/v1/auth/keys/status").status_code == 401
+    assert client.get("/v1/auth/status").json()["authenticated"] is False
+
+
+def test_logout_clears_the_session(login_configured, client):
+    assert client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": LOGIN_PASSWORD},
+    ).status_code == 200
+    assert client.get("/v1/auth/keys/status").status_code == 200
+
+    assert client.post("/v1/auth/logout").status_code == 204
+
+    assert client.get("/v1/auth/keys/status").status_code == 401
+
+
+def test_api_callers_still_require_a_key_with_login_enabled(login_configured, client):
+    assert client.get("/v1/auth/keys/status").status_code == 401
+
+
+def test_session_does_not_charge_per_key_quota(login_configured, client, monkeypatch):
+    _set_limits(monkeypatch, key_max=1, key_enabled=True)
+    assert client.post(
+        "/v1/auth/login",
+        json={"username": LOGIN_USERNAME, "password": LOGIN_PASSWORD},
+    ).status_code == 200
+
+    assert client.get("/v1/auth/keys/status").status_code == 200
+    assert client.get("/v1/auth/keys/status").status_code == 200
     assert not any(bucket.startswith("key:") for bucket in rate_limit._buckets)
 
 

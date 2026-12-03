@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react'
-import { Database, Key, Server, Settings, Film, Tv, FolderOpen } from 'lucide-react'
+import { Database, Key, Server, Settings, Film, Tv, FolderOpen, LogOut } from 'lucide-react'
 import SettingsPage from './pages/SettingsPage'
 import MatchesPage from './pages/MatchesPage'
 import SourcesPage from './pages/SourcesPage'
 import ApiKeySetup from './components/ApiKeySetup'
-import { getApiKey, setApiKey, setOnUnauthorized, getAuthStatus, setAuthRequired } from './api'
+import LoginPage from './components/LoginPage'
+import {
+  getApiKey,
+  setApiKey,
+  setOnUnauthorized,
+  getAuthStatus,
+  setAuthRequired,
+  logout,
+} from './api'
 
 const PAGE_IDS = ['matches', 'sources', 'settings']
 const DEFAULT_PAGE = 'matches'
@@ -21,6 +29,9 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [hasApiKey, setHasApiKey] = useState(false)
   const [authRequired, setAuthRequiredState] = useState(true)
+  const [apiRequired, setApiRequired] = useState(true)
+  const [loginRequired, setLoginRequired] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -44,12 +55,16 @@ function App() {
         if (!mounted) return
         setAuthRequired(required)
         setAuthRequiredState(required)
+        setApiRequired(status?.api_required !== false)
+        setLoginRequired(status?.login_required === true)
+        setAuthenticated(status?.authenticated === true)
         setHasApiKey(required ? !!getApiKey() : true)
       } catch (err) {
         console.error('Auth status check failed:', err)
         if (!mounted) return
         setAuthRequired(true)
         setAuthRequiredState(true)
+        setApiRequired(true)
         setHasApiKey(!!getApiKey())
       } finally {
         if (mounted) setLoading(false)
@@ -61,6 +76,7 @@ function App() {
     setOnUnauthorized(() => {
       setAuthRequired(true)
       setAuthRequiredState(true)
+      setAuthenticated(false)
       setHasApiKey(false)
     })
     return () => {
@@ -97,8 +113,31 @@ function App() {
     setHasApiKey(true)
   }
 
+  const handleLogin = () => {
+    setAuthenticated(true)
+    setAuthRequiredState(false)
+    setHasApiKey(true)
+    setAuthRequired(false)
+  }
+
+  const handleSignOut = async () => {
+    try {
+      await logout()
+    } catch (err) {
+      console.error('Sign out failed:', err)
+    }
+    setAuthenticated(false)
+    setAuthRequired(true)
+    setAuthRequiredState(true)
+    setHasApiKey(false)
+  }
+
   if (loading) {
     return null
+  }
+
+  if (loginRequired && !authenticated) {
+    return <LoginPage onLogin={handleLogin} />
   }
 
   if (authRequired && !hasApiKey) {
@@ -122,7 +161,7 @@ function App() {
                       <span className="text-xs text-emerald-400">Online</span>
                     </div>
                   )}
-                  {!authRequired && (
+                  {!apiRequired && (
                     <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs">
                       Auth disabled
                     </span>
@@ -171,6 +210,17 @@ function App() {
                 <Settings className="w-4 h-4" />
                 <span className="hidden sm:inline">Settings</span>
               </button>
+              {loginRequired && authenticated && (
+                <button
+                  onClick={handleSignOut}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span className="hidden sm:inline">Sign out</span>
+                </button>
+              )}
             </nav>
           </div>
         </div>
@@ -179,7 +229,7 @@ function App() {
       <main className="app-main max-w-7xl mx-auto px-4">
         {currentPage === 'matches' && <MatchesPage />}
         {currentPage === 'sources' && <SourcesPage />}
-        {currentPage === 'settings' && <SettingsPage onApiKeyCleared={() => setHasApiKey(false)} authDisabled={!authRequired} />}
+        {currentPage === 'settings' && <SettingsPage onApiKeyCleared={() => setHasApiKey(false)} authDisabled={!apiRequired} />}
       </main>
     </div>
   )

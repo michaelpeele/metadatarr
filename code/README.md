@@ -121,10 +121,24 @@ docker exec ts-metadatarr tailscale serve status
 Send `Authorization: Bearer <key>` on every `/api/v1/*` request. `GET /health`
 is the only public route and is not under `/api/v1`.
 
-Set `AUTH_DISABLED=true` in `code/.env` to run without the key gate for a
-self-hosted instance reachable only over Tailscale: the UI then skips the key
-screen (showing an `Auth disabled` badge) and every `/api/v1/*` route accepts
-unauthenticated requests. Default is `false`.
+Set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in `code/.env` to protect the UI
+with a username and password. `POST /api/v1/auth/login` sets a signed `HttpOnly`
+cookie (`metadatarr.auth`, 30 days, refreshed on every UI load) and each
+`/api/v1/*` route accepts that session, so the browser never asks for an API
+key. Generate the hash with:
+
+```bash
+python3 scripts/hash-ui-password.py
+```
+
+Machine consumers keep using `Authorization: Bearer <key>`; sessions are never
+charged against per-key quotas. Without an admin account configured, the UI
+falls back to asking for an API key.
+
+Set `AUTH_DISABLED=true` instead to remove the key gate for every caller: the
+whole `/api/v1/*` surface accepts unauthenticated requests (badge reads
+`Auth disabled`). Default is `false`; keep it off for a tailnet deployment,
+because any peer can then rotate keys, edit sources, and purge the cache.
 
 The examples below use these shell variables. Replace the placeholder key;
 never paste a real key into documentation or shell history.
