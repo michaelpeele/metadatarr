@@ -18,9 +18,9 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
   - [x] Test: status returns `unchanged: 0` default for old stored rows — see [PLAN-hash-skip-unchanged-counter.md](.project_documents/PLAN-hash-skip-unchanged-counter.md).
 - [x] [sprint:hash-skip] Add `ScanFingerprint` model — see [PLAN-hash-skip-scan-fingerprint-model.md](.project_documents/PLAN-hash-skip-scan-fingerprint-model.md).
   - [x] Test: fresh DB creates `scan_fingerprints` table — see [PLAN-hash-skip-scan-fingerprint-model.md](.project_documents/PLAN-hash-skip-scan-fingerprint-model.md).
-- [ ] [sprint:hash-skip] Add pure fingerprint helper module — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
-  - [ ] Test: hash stable under ordering, changes on size/mtime/name change — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
-  - [ ] Test: vanished entry returns `None`, never raises — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
+- [x] [sprint:hash-skip] Add pure fingerprint helper module — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
+  - [x] Test: hash stable under ordering, changes on size/mtime/name change — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
+  - [x] Test: vanished entry returns `None`, never raises — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).
 - [ ] [sprint:hash-skip] Add fingerprint store + intact-guard helpers — see [PLAN-hash-skip-store-and-intact-guard.md](.project_documents/PLAN-hash-skip-store-and-intact-guard.md).
   - [ ] Test: upsert same key keeps one row with updated values — see [PLAN-hash-skip-store-and-intact-guard.md](.project_documents/PLAN-hash-skip-store-and-intact-guard.md).
   - [ ] Test: intact guard fails after match insert/delete — see [PLAN-hash-skip-store-and-intact-guard.md](.project_documents/PLAN-hash-skip-store-and-intact-guard.md).
