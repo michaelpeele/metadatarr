@@ -26,6 +26,7 @@ class BulkImportStatusResponse(BaseModel):
     phase: str = "idle"
     total: int = 0
     cached: int = 0
+    unchanged: int = 0
     skipped: int = 0
     failed: int = 0
     started_at: Optional[str] = None

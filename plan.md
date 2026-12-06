@@ -14,8 +14,8 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
 
 - [x] [sprint:hash-skip] Write `last_scanned_at` on successful source scan — see [PLAN-hash-skip-last-scanned-at.md](.project_documents/PLAN-hash-skip-last-scanned-at.md).
   - [x] Test: scan stamps `last_scanned_at`, second scan updates it — see [PLAN-hash-skip-last-scanned-at.md](.project_documents/PLAN-hash-skip-last-scanned-at.md).
-- [ ] [sprint:hash-skip] Add `unchanged` key to bulk import status — see [PLAN-hash-skip-unchanged-counter.md](.project_documents/PLAN-hash-skip-unchanged-counter.md).
-  - [ ] Test: status returns `unchanged: 0` default for old stored rows — see [PLAN-hash-skip-unchanged-counter.md](.project_documents/PLAN-hash-skip-unchanged-counter.md).
+- [x] [sprint:hash-skip] Add `unchanged` key to bulk import status — see [PLAN-hash-skip-unchanged-counter.md](.project_documents/PLAN-hash-skip-unchanged-counter.md).
+  - [x] Test: status returns `unchanged: 0` default for old stored rows — see [PLAN-hash-skip-unchanged-counter.md](.project_documents/PLAN-hash-skip-unchanged-counter.md).
 - [ ] [sprint:hash-skip] Add `ScanFingerprint` model — see [PLAN-hash-skip-scan-fingerprint-model.md](.project_documents/PLAN-hash-skip-scan-fingerprint-model.md).
   - [ ] Test: fresh DB creates `scan_fingerprints` table — see [PLAN-hash-skip-scan-fingerprint-model.md](.project_documents/PLAN-hash-skip-scan-fingerprint-model.md).
 - [ ] [sprint:hash-skip] Add pure fingerprint helper module — see [PLAN-hash-skip-fingerprint-function.md](.project_documents/PLAN-hash-skip-fingerprint-function.md).

@@ -1,5 +1,6 @@
 """Runtime coverage for bulk metadata import (library-wide pre-cache)."""
 
+import json
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
@@ -352,3 +353,28 @@ def test_source_items_scan_helper_still_serves_endpoint_filters(
     assert [item["id"] for item in shows["items"]] == ["Beta 2021"]
     assert matched["matched_count"] == 1 and matched["unmatched_count"] == 0
     assert unmatched["matched_count"] == 0 and unmatched["unmatched_count"] == 1
+
+
+def test_import_status_defaults_unchanged_zero_for_old_stored_row(
+    client, auth_headers, run_db,
+):
+    async def seed(db):
+        value = json.dumps({"state": "completed", "total": 7, "cached": 3})
+        setting = (
+            await db.execute(select(Setting).where(Setting.key == "bulk_import_status"))
+        ).scalar_one_or_none()
+        if setting:
+            setting.value = value
+        else:
+            db.add(Setting(key="bulk_import_status", value=value))
+        await db.commit()
+
+    run_db(seed)
+
+    reported = client.get("/v1/import/status", headers=auth_headers)
+    assert reported.status_code == 200
+    status = reported.json()
+    assert status["unchanged"] == 0
+    assert status["state"] == "completed"
+    assert status["total"] == 7
+    assert status["cached"] == 3

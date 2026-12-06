@@ -42,6 +42,7 @@ def _empty_status() -> Dict[str, Any]:
         "phase": "idle",
         "total": 0,
         "cached": 0,
+        "unchanged": 0,
         "skipped": 0,
         "failed": 0,
         "started_at": None,
