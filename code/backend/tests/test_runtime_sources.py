@@ -1,5 +1,6 @@
 """Runtime coverage for source registration and item scanning."""
 
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -198,6 +199,59 @@ def test_register_then_items_scan_and_filters(client, auth_headers, tmp_path):
     )
     assert tv.status_code == 200
     assert {item["title"] for item in tv.json()["items"]} == {"Beta 2021"}
+
+
+def test_scan_stamps_last_scanned_at(client, auth_headers, tmp_path, run_db):
+    (tmp_path / "Alpha (2020)").mkdir()
+
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={
+            "name": "Stamp Source",
+            "source_type": "manual",
+            "base_path": str(tmp_path),
+        },
+    )
+    assert source.status_code == 201
+    assert source.json()["last_scanned_at"] is None
+    source_id = source.json()["id"]
+
+    async def fetch_last_scanned_at(db):
+        from sqlalchemy import select
+
+        result = await db.execute(
+            select(RegisteredSource).where(RegisteredSource.id == source_id)
+        )
+        return result.scalar_one().last_scanned_at
+
+    # SQLite timestamps may be second-resolution, so compare at that grain.
+    scan_start = datetime.utcnow().replace(microsecond=0)
+    scanned = client.get(f"/v1/sources/{source_id}/items", headers=auth_headers)
+    assert scanned.status_code == 200
+
+    detail = client.get(f"/v1/sources/{source_id}", headers=auth_headers)
+    assert detail.status_code == 200
+    first_raw = detail.json()["last_scanned_at"]
+    assert first_raw is not None
+    first_stamp = datetime.fromisoformat(first_raw)
+    assert first_stamp >= scan_start
+
+    db_stamp = run_db(fetch_last_scanned_at)
+    assert db_stamp is not None
+    assert db_stamp >= scan_start
+
+    second = client.get(f"/v1/sources/{source_id}/items", headers=auth_headers)
+    assert second.status_code == 200
+
+    detail_after_second = client.get(
+        f"/v1/sources/{source_id}", headers=auth_headers
+    )
+    assert detail_after_second.status_code == 200
+    second_raw = detail_after_second.json()["last_scanned_at"]
+    assert second_raw is not None
+    second_stamp = datetime.fromisoformat(second_raw)
+    assert second_stamp >= first_stamp
 
 
 def test_source_items_requires_existing_source(client, auth_headers):

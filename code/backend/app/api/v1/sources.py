@@ -291,7 +291,10 @@ async def scan_source_items(
     
         matched_count = sum(1 for i in disk_items if i.matched)
         unmatched_count = sum(1 for i in disk_items if not i.matched)
-    
+
+        source.last_scanned_at = datetime.utcnow()
+        await db.commit()
+
         return SourceItemsResponse(
             source_id=source_id,
             source_name=source.name,
