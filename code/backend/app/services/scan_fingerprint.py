@@ -4,12 +4,19 @@ The digest covers every entry's name, size and nanosecond mtime, so a scan can
 skip a folder it has already imported when nothing inside it changed. Entries are
 hashed in name order, so the result does not depend on filesystem listing order.
 
-No database, no scanning, no recursion: this module only hashes what it is given.
+The pure helpers stay DB-free (no database, no scanning, no recursion): they
+only hash what they are given. The async store helpers at the end of this
+module are the DB-aware counterpart and require an ``AsyncSession``.
 """
 
 import hashlib
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
+
+from sqlalchemy import func, select
+
+from app.models import ManualMatch, ScanFingerprint
 
 
 def fingerprint_entries(entries: Iterable[Tuple[str, int, int]]) -> str:
@@ -54,3 +61,108 @@ def folder_fingerprint(folder: Path) -> Optional[str]:
             return None
         collected.append(stat)
     return fingerprint_entries(collected)
+
+
+# ---------------------------------------------------------------------------
+# Database helpers
+#
+# Separation choice: the pure functions above stay DB-free so fingerprinting
+# works without a live session; the async helpers below are the only
+# DB-aware part of this module and require an AsyncSession. Callers own the
+# transaction: none of these helpers commit.
+# ---------------------------------------------------------------------------
+
+
+async def get_fingerprint(db, source_id, folder_key) -> Optional[ScanFingerprint]:
+    """Return the stored fingerprint row for ``(source_id, folder_key)``.
+
+    Returns ``None`` when no row exists. A returned row is not by itself
+    trustworthy: trust requires the row to exist AND
+    ``mappings_intact(db, source_id, row.mapped_count)`` AND either the
+    dir_mtime path (the folder's current ``st_mtime`` equals ``dir_mtime``
+    within 1e-6) or the fingerprint path (the recomputed hash equals the
+    stored ``fingerprint`` AND the recomputed entry count equals the stored
+    ``entry_count``). Per-item rows use ``dir_mtime=None``, so only the
+    fingerprint path can ever trust them.
+    """
+    result = await db.execute(
+        select(ScanFingerprint).where(
+            ScanFingerprint.source_id == source_id,
+            ScanFingerprint.folder_key == folder_key,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def store_fingerprint(
+    db, source_id, folder_key, fingerprint, entry_count, mapped_count, dir_mtime
+) -> ScanFingerprint:
+    """Upsert the fingerprint row for ``(source_id, folder_key)``.
+
+    Updates the existing row's ``fingerprint``, ``entry_count``,
+    ``mapped_count`` and ``dir_mtime``, or inserts a new row with those
+    fields; either way ``updated_at`` is set to now. Does NOT commit -- the
+    caller owns the transaction.
+
+    Store rules (enforced by callers, documented here):
+
+    - Store only after a successful scan: the root row (``folder_key=""``,
+      ``dir_mtime`` = root ``st_mtime``) at the end of a successful full
+      scan, or a per-item row only after the item was processed without
+      failure. Per-item rows use ``dir_mtime=None``.
+    - On failure store nothing for that folder, and never delete an
+      existing row here: a stale row stays in place and its count/mtime
+      mismatch distrusts it later.
+    - ``mapped_count`` is the ``ManualMatch`` count for the source at store
+      time, used by the intact guard.
+
+    Trust in a stored row requires the row to exist AND
+    ``mappings_intact(...)`` AND (dir_mtime path: mtime equal within 1e-6)
+    OR (fingerprint path: recomputed hash equal AND ``entry_count`` equal).
+    """
+    existing = await get_fingerprint(db, source_id, folder_key)
+    now = datetime.utcnow()
+    if existing is None:
+        row = ScanFingerprint(
+            source_id=source_id,
+            folder_key=folder_key,
+            fingerprint=fingerprint,
+            entry_count=entry_count,
+            mapped_count=mapped_count,
+            dir_mtime=dir_mtime,
+            updated_at=now,
+        )
+        db.add(row)
+        return row
+
+    existing.fingerprint = fingerprint
+    existing.entry_count = entry_count
+    existing.mapped_count = mapped_count
+    existing.dir_mtime = dir_mtime
+    existing.updated_at = now
+    return existing
+
+
+async def mappings_intact(db, source_id, mapped_count) -> bool:
+    """Return True only when the live match count equals ``mapped_count``.
+
+    Runs one async count query (``SELECT count(*) FROM ManualMatch WHERE
+    source_id = ?``) and compares it to the stored ``mapped_count``. A
+    ``None`` stored value yields ``False`` (distrust: no trustworthy
+    baseline).
+
+    Part of the trust check: a stored fingerprint row may be trusted only
+    when the row exists AND this guard passes AND (dir_mtime path: mtime
+    equal within 1e-6) OR (fingerprint path: recomputed hash equal AND
+    ``entry_count`` equal). Per-item rows use ``dir_mtime=None``, so only
+    the fingerprint path can trust them.
+    """
+    if mapped_count is None:
+        return False
+
+    result = await db.execute(
+        select(func.count())
+        .select_from(ManualMatch)
+        .where(ManualMatch.source_id == source_id)
+    )
+    return result.scalar_one() == mapped_count
