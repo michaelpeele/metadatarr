@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, Boolean, Index, ForeignKey, UniqueConstraint
+    Column, Integer, String, Text, DateTime, Boolean, Float, Index, ForeignKey, UniqueConstraint
 )
 from sqlalchemy.orm import relationship, declarative_base
 from datetime import datetime
@@ -188,3 +188,21 @@ class RegisteredSource(Base):
     last_scanned_at = Column(DateTime, nullable=True)
     
     matches = relationship("ManualMatch", back_populates="source", cascade="all, delete-orphan")
+
+class ScanFingerprint(Base):
+    __tablename__ = "scan_fingerprints"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    source_id = Column(Integer, ForeignKey('registered_sources.id', ondelete='CASCADE'), nullable=False)
+    folder_key = Column(String(1000), nullable=False)
+    fingerprint = Column(String(64), nullable=True)
+    entry_count = Column(Integer, nullable=True)
+    mapped_count = Column(Integer, nullable=True)
+    dir_mtime = Column(Float, nullable=True)
+    last_attempt_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('source_id', 'folder_key', name='uq_scan_fingerprint'),
+        Index('ix_scan_fingerprints_source', 'source_id'),
+    )
