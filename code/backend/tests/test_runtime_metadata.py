@@ -829,3 +829,94 @@ def test_tmdb_detail_with_missing_paths_returns_null_image_urls(client, auth_hea
     assert body["backdrop_path"] == ""
     assert body["poster_url"] is None
     assert body["backdrop_url"] is None
+
+
+# --- Contract validation: fresh seasons=1,2 then repeat hits cache ---
+
+
+def test_tv_seasons_1_2_fresh_returns_both_and_repeat_hits_cache(
+    client, auth_headers, stub_tmdb, run_db
+):
+    _attach_season_stub(
+        stub_tmdb,
+        payloads={
+            1: _season_payload(
+                1,
+                [
+                    {
+                        "episode_number": 1,
+                        "name": "S1E1",
+                        "overview": "first",
+                        "runtime": 41,
+                        "air_date": "2020-01-01",
+                    }
+                ],
+            ),
+            2: _season_payload(
+                2,
+                [
+                    {
+                        "episode_number": 1,
+                        "name": "S2E1",
+                        "overview": "second season opener",
+                        "runtime": 43,
+                        "air_date": "2021-01-01",
+                    }
+                ],
+            ),
+        },
+    )
+    stub_tmdb.details = {
+        "tmdb_id": 2201,
+        "title": "Contract Show",
+        "vote_average": 8.0,
+        "vote_count": 10,
+    }
+    stub_tmdb.images = {"posters": []}
+
+    first = client.get(
+        "/v1/metadata/2201",
+        params={"media_type": "tv", "provider": "tmdb", "seasons": "1,2"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200
+    body = first.json()
+    assert [s["season_number"] for s in body["season_episodes"]] == [1, 2]
+    for season in body["season_episodes"]:
+        for episode in season["episodes"]:
+            assert set(episode.keys()) == {
+                "tmdb_id",
+                "episode_number",
+                "title",
+                "overview",
+                "runtime",
+                "air_date",
+            }
+    assert stub_tmdb.season_calls == [(2201, 1), (2201, 2)]
+    assert stub_tmdb.detail_calls == [(2201, "tv")]
+
+    second = client.get(
+        "/v1/metadata/2201",
+        params={"media_type": "tv", "provider": "tmdb", "seasons": "1,2"},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200
+    assert [s["season_number"] for s in second.json()["season_episodes"]] == [1, 2]
+    # Repeat call is served from cache: no further upstream season/detail calls.
+    assert stub_tmdb.season_calls == [(2201, 1), (2201, 2)]
+    assert stub_tmdb.detail_calls == [(2201, "tv")]
+
+    async def read_cache(db):
+        row = (
+            await db.execute(
+                select(CachedMetadata).where(
+                    CachedMetadata.media_type == "tv",
+                    CachedMetadata.tmdb_id == 2201,
+                    CachedMetadata.provider == "tmdb",
+                )
+            )
+        ).scalar_one()
+        return json.loads(row.raw_json)
+
+    cached = run_db(read_cache)
+    assert [s["season_number"] for s in cached["season_episodes"]] == [1, 2]

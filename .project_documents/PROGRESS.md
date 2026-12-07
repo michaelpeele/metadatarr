@@ -4,6 +4,45 @@
 
 ---
 
+## Session 24 — Contract tests + sandbox smoke for metadatarr-integration (2026-12-07)
+
+**Goal:** Validation task in `plan.md` line 61 per `.project_documents/PLAN-metadatarr-integration-tests.md`: prove the three server-side contract changes (metadata search auth, TV season episodes, poster/backdrop URL derivation) with backend tests and sandbox/dev smoke evidence, without touching production.
+
+**Acceptance-case mapping (existing coverage confirmed, one real gap closed):**
+
+- Search auth (`401` without key/session, `200` with valid key): already covered by `test_metadata_search_requires_api_key` in `code/backend/tests/test_runtime_metadata.py`.
+- Stale cache row without `season_episodes` + seasons request -> refill, populated response, stored row updated: already covered by `test_tv_seasons_stale_cache_refills_once_then_hits_cache` (also asserts no second upstream season call on repeat).
+- Six episode keys only: already covered by `test_tv_seasons_shape_six_keys_only` and the stale-cache test.
+- `poster_url`/`backdrop_url` on fresh and cache-hit paths, `null` for non-TMDB, `raw_json` unchanged: already covered by `test_tmdb_detail_derives_absolute_poster_and_backdrop_urls`, `test_cached_tmdb_detail_derives_urls_and_raw_json_unchanged`, `test_non_tmdb_detail_returns_null_image_urls`, and `test_tmdb_detail_with_missing_paths_returns_null_image_urls`. Provider-level `get_season` path/error/default is covered by the pre-existing untracked `code/backend/tests/test_tmdb_provider.py` (left untracked, not staged by this task).
+- Invalid seasons (`seasons=abc`, `seasons=-1`) -> `422`: already covered by `test_invalid_seasons_return_422`.
+- **Gap closed:** no single test proved a fresh (uncached) `seasons=1,2` request returns both seasons with the six keys and that a repeat call hits cache with upstream season call count unchanged (1 call per season). Added `test_tv_seasons_1_2_fresh_returns_both_and_repeat_hits_cache` to `code/backend/tests/test_runtime_metadata.py`: first call `200`, seasons `[1, 2]`, every episode has exactly `{tmdb_id, episode_number, title, overview, runtime, air_date}`, `season_calls == [(2201, 1), (2201, 2)]`; repeat call `200` with no further upstream season/detail calls; stored cache row carries both seasons.
+
+**Implementation review:** `code/backend/app/api/v1/metadata.py` (search `Depends(get_current_api_key)`, `_parse_seasons` 422 handling, season shaping/cache-refill merge, `_build_metadata_response` URL derivation on a copy), `code/backend/app/services/providers/base.py` (`get_season` default `None`), `code/backend/app/services/providers/tmdb.py` (`get_season` GET `/tv/{id}/season/{n}` with `raise_for_status()`), and `code/backend/app/services/metadata.py` (cache stores/returns `raw_json` verbatim) were re-read; no new test exposed a contract defect, so no implementation file was changed by this task. (The `base.py`/`tmdb.py` `get_season` additions were already present as pre-existing dirty-tree work from the season-episodes sprint task and were left untouched.)
+
+**Verification evidence (all caches under `/var/tmp/looparr-build/metadatarr/pycache`; `df -h` => `/dev/nvme0n1p2 235G 54G 171G 24% /`; venv python `/var/tmp/looparr-build/metadatarr/test-venv/bin/python`):**
+
+- Selected contract tests (new test + search-auth, stale-cache refill, invalid-seasons, and poster-url equivalents): `9 passed, 19 deselected in 9.02s`.
+- Targeted file: `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache pytest code/backend/tests/test_runtime_metadata.py -q` (venv python, `PYTHONPATH=code/backend`) => **28 passed in 24.25s**.
+- Full backend suite from `code/backend/`: `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache pytest -q` => **439 passed in 356.84s**.
+- Plan links from repo root: `node scripts/test-plan-links.js` => `plan link tests passed`.
+
+**Sandbox/dev smoke evidence:** No deployed sandbox instance or live TMDB key is available on this host (no matching env vars; per Session 23 only the production host is known, and it was not called). Smoke therefore ran against an isolated local dev instance: the real FastAPI app served by uvicorn on `127.0.0.1:5319` with a throwaway temp DB and throwaway API key, and the TMDB provider dependency overridden with an in-memory stub (same stub pattern as the test suite) — runner kept outside the tree at `/var/tmp/looparr-build/metadatarr/smoke_contract.py`, removed its temp DB after the run. This proves the HTTP contract (auth, details shape, URL derivation, episode shaping) end-to-end on a dev instance; it is **not** a live-TMDB deployed-sandbox call, and no production endpoint was contacted.
+
+- `GET /v1/metadata/search?q=Dune&media_type=movie` without key => **401**; with valid key => **200** (first candidate title `Dune`).
+- `GET /v1/metadata/603?media_type=movie` with key => **200**, `poster_url="https://image.tmdb.org/t/p/w500/abc.jpg"`, `backdrop_url="https://image.tmdb.org/t/p/w500/def.jpg"`.
+- `GET /v1/metadata/1399?media_type=tv&seasons=1` with key => **200**, `poster_url="https://image.tmdb.org/t/p/w500/poster.jpg"`.
+- Representative episode object from that TV response:
+
+```json
+{"tmdb_id": 999001, "episode_number": 1, "title": "Winter Is Coming", "overview": "A smoke episode overview.", "runtime": 62, "air_date": "2011-04-17"}
+```
+
+**Production gate:** No production data was touched, no production call was made, and no promotion ran (backend test/evidence-only change; the production gate in `plan.md` still applies before any promotion, and the deployed instance per Session 23 does not yet carry these contract changes). No image build was queued (no Docker on this host; test-only change).
+
+**Result:** All acceptance cases covered (one gap test added), targeted + full backend suites and plan-link test pass, smoke evidence recorded above. `plan.md` line 61 ticked only after this verification.
+
+---
+
 ## Session 23 — Derive absolute `poster_url`/`backdrop_url` in details responses (2026-12-07)
 
 **Goal:** Per `.project_documents/PLAN-metadatarr-integration-poster-url.md` and `plan.md` lines 59–60: add `poster_url`/`backdrop_url` to `MetadataResponse`, derived at response time only (`TMDB_IMAGE_BASE_URL + "/w500" + path` when `provider == "tmdb"` and the path is truthy, else `null`), on both the cache-hit and fresh-fetch paths, without ever writing the derived URLs into `CachedMetadata.raw_json` and without changing `poster_path`/`backdrop_path`.
