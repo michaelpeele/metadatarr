@@ -57,7 +57,7 @@ Server-side contract work only. Consumer-side provider tasks live in the Splitar
 - [ ] [sprint:metadatarr-integration] Add `seasons=` episode lists to TV details with cache refill — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
   - [ ] Test: stale cache without season data refills once, repeat call hits cache — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
 - [ ] [sprint:metadatarr-integration] Derive absolute `poster_url`/`backdrop_url` in details responses — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
-  - [ ] Test: URLs derived on cache hit, `raw_json` unchanged — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
+  - [x] Test: URLs derived on cache hit, `raw_json` unchanged — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
 - [ ] [sprint:metadatarr-integration] (validation: Backend) Contract tests + sandbox smoke — see [PLAN-metadatarr-integration-tests.md](.project_documents/PLAN-metadatarr-integration-tests.md).
 
 ## Release backlog — steps 9-12 (after all sprints)
