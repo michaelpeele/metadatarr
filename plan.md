@@ -29,8 +29,8 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
 - [x] [sprint:hash-skip] Add root `dir_mtime` fast path to items scan — see [PLAN-hash-skip-dir-mtime-fast-path.md](.project_documents/PLAN-hash-skip-dir-mtime-fast-path.md).
   - [x] Test: untouched dir second scan skips listdir — see [PLAN-hash-skip-dir-mtime-fast-path.md](.project_documents/PLAN-hash-skip-dir-mtime-fast-path.md).
   - [x] Test: new folder appears despite stored row; deleted match reflected — see [PLAN-hash-skip-dir-mtime-fast-path.md](.project_documents/PLAN-hash-skip-dir-mtime-fast-path.md).
-- [ ] [sprint:hash-skip] Pair bulk-import items with `source_id` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
-  - [ ] Thread `source_id` through `process` into `_import_one` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
+- [x] [sprint:hash-skip] Pair bulk-import items with `source_id` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
+  - [x] Thread `source_id` through `process` into `_import_one` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
 - [ ] [sprint:hash-skip] Add 24h failed-search cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
   - [ ] Test: fresh failed stamp skips search; aged stamp retries search — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
   - [ ] Test: matched items never consult cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).

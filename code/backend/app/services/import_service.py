@@ -177,7 +177,10 @@ async def _find_confident_match(
 
 
 async def _import_one(
-    item: Any, providers: ProviderMap, available: List[str]
+    item: Any,
+    providers: ProviderMap,
+    available: List[str],
+    source_id: Optional[int] = None,
 ) -> str:
     """Cache one item. Returns 'cached' or 'skipped'."""
     if not available:
@@ -235,13 +238,13 @@ async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]
             sources = sources_result.scalars().all()
             enabled = await load_enabled_providers(db)
 
-        items = []
+        items: list[tuple[int, Any]] = []
         for source in sources:
             # Identical scan to GET /sources/{id}/items with all/all.
             scanned = await sources_api.scan_source_items(
                 source.id, media_type="all", filter="all"
             )
-            items.extend(scanned.items)
+            items.extend((source.id, item) for item in scanned.items)
 
         status["total"] = len(items)
         status["phase"] = "importing"
@@ -253,11 +256,13 @@ async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]
             if provider in enabled and providers.get(provider) is not None
         ]
 
-        async def process(item: Any) -> None:
+        async def process(source_id: int, item: Any) -> None:
             async with semaphore:
                 outcome = "skipped"
                 try:
-                    outcome = await _import_one(item, providers, available)
+                    outcome = await _import_one(
+                        item, providers, available, source_id=source_id
+                    )
                 except Exception as exc:  # continue past per-item failures
                     async with counter_lock:
                         status["failed"] += 1
@@ -268,7 +273,7 @@ async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]
                     status[outcome] += 1
                     await _write_status_standalone(status)
 
-        await asyncio.gather(*(process(item) for item in items))
+        await asyncio.gather(*(process(source_id, item) for source_id, item in items))
 
         status["phase"] = "complete"
         status["state"] = "completed"

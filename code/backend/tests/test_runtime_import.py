@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.api.v1 import metadata as metadata_api
 from app.api.v1 import sources as sources_api
 from app.models import CachedMetadata, Setting
+from app.services import import_service
 
 
 def _install_details(stub, details_by_id, failing_ids=()):
@@ -378,3 +379,27 @@ def test_import_status_defaults_unchanged_zero_for_old_stored_row(
     assert status["state"] == "completed"
     assert status["total"] == 7
     assert status["cached"] == 3
+
+
+def test_bulk_import_threads_source_id_into_import_one(
+    client, auth_headers, set_enabled_providers, source_factory, tmp_path, monkeypatch
+):
+    set_enabled_providers(["tmdb"])
+    for name in ("Alpha (2020)", "Beta 2021"):
+        (tmp_path / name).mkdir()
+    source = source_factory(name="Import Source", base_path=str(tmp_path))
+
+    captured = []
+
+    async def fake_import_one(item, providers, available, source_id=None):
+        captured.append((source_id, item.folder_path))
+        return "skipped"
+
+    monkeypatch.setattr(import_service, "_import_one", fake_import_one)
+
+    started = client.post("/v1/import/start", headers=auth_headers)
+    assert started.status_code == 202
+
+    assert sorted(captured) == sorted(
+        [(source["id"], "Alpha (2020)"), (source["id"], "Beta 2021")]
+    )
