@@ -17,6 +17,11 @@ from app.core.validation import (
     ensure_non_blank,
 )
 from app.models import RegisteredSource, ManualMatch
+from app.services.scan_fingerprint import (
+    fingerprint_entries,
+    stat_entry,
+    store_fingerprint,
+)
 
 router = APIRouter()
 
@@ -220,12 +225,27 @@ async def scan_source_items(
     
         # Scan filesystem
         disk_items: List[SourceItem] = []
+        # Root fingerprint inputs, captured only on the successful full-scan
+        # path. ``root_fingerprint_ready`` stays False (store nothing) when the
+        # base path is missing/not a directory, the root stat fails, or an entry
+        # vanishes mid-scan.
+        root_mtime: Optional[float] = None
+        entry_count: int = 0
+        root_fingerprint: Optional[str] = None
+        root_fingerprint_ready: bool = False
         if base_path.exists() and base_path.is_dir():
+            try:
+                root_mtime = base_path.stat().st_mtime
+            except OSError:
+                root_mtime = None
+
             try:
                 entries = sorted(os.listdir(str(base_path)))
             except PermissionError:
                 entries = []
         
+            fingerprint_parts = []
+            fingerprint_ok = root_mtime is not None
             for entry in entries:
                 entry_path = base_path / entry
                 # Only include directories (skip files like .DS_Store)
@@ -238,12 +258,23 @@ async def scan_source_items(
                         year=year,
                         matched=False,
                     ))
+                    entry_count += 1
+                    if fingerprint_ok:
+                        stat = stat_entry(entry_path)
+                        if stat is None:
+                            fingerprint_ok = False
+                        else:
+                            fingerprint_parts.append(stat)
+            if fingerprint_ok:
+                root_fingerprint = fingerprint_entries(fingerprint_parts)
+                root_fingerprint_ready = True
     
         # Get all matches for this source
         match_result = await db.execute(
             select(ManualMatch).where(ManualMatch.source_id == source_id)
         )
         matches = match_result.scalars().all()
+        mapped_count = len(matches)
     
         # Build lookup by folder path
         match_by_folder = {}
@@ -293,6 +324,16 @@ async def scan_source_items(
         unmatched_count = sum(1 for i in disk_items if not i.matched)
 
         source.last_scanned_at = datetime.utcnow()
+        if root_fingerprint_ready:
+            await store_fingerprint(
+                db,
+                source_id,
+                "",
+                root_fingerprint,
+                entry_count,
+                mapped_count,
+                root_mtime,
+            )
         await db.commit()
 
         return SourceItemsResponse(

@@ -1,7 +1,9 @@
 from datetime import datetime
+from pathlib import Path
 
 from sqlalchemy import func, select
 
+from app.api.v1.sources import scan_source_items
 from app.models import ManualMatch, RegisteredSource, ScanFingerprint
 from app.services.scan_fingerprint import (
     get_fingerprint,
@@ -155,3 +157,95 @@ def test_mappings_intact_false_after_delete(run_db):
 
     assert intact_at_baseline is True
     assert intact_after_delete is False
+
+
+def test_successful_scan_stores_root_row(run_db, tmp_path):
+    base = tmp_path / "library"
+    base.mkdir()
+    (base / "Alpha (2020)").mkdir()
+    (base / "Beta 2021").mkdir()
+    (base / ".hidden").mkdir()
+    (base / "note.txt").write_text("skip me", encoding="utf-8")
+
+    base_path_str = str(base)
+    expected_mtime = Path(base_path_str).stat().st_mtime
+    expected_entry_count = 2
+
+    async def exercise(db):
+        source = RegisteredSource(
+            name="Scan Store Source",
+            source_type="manual",
+            base_path=base_path_str,
+        )
+        db.add(source)
+        await db.commit()
+
+        db.add(
+            ManualMatch(
+                source_id=source.id,
+                media_type="movie",
+                local_title="Alpha",
+                local_year=2020,
+                local_folder_path="Alpha (2020)",
+                tmdb_id=101,
+            )
+        )
+        await db.commit()
+
+        await scan_source_items(source.id, db=db)
+
+        row = await get_fingerprint(db, source.id, "")
+        count = (
+            await db.execute(
+                select(func.count())
+                .select_from(ScanFingerprint)
+                .where(
+                    ScanFingerprint.source_id == source.id,
+                    ScanFingerprint.folder_key == "",
+                )
+            )
+        ).scalar_one()
+        return row, count
+
+    row, count = run_db(exercise)
+
+    assert row is not None
+    assert row.folder_key == ""
+    assert isinstance(row.fingerprint, str)
+    assert len(row.fingerprint) == 64
+    assert row.fingerprint == row.fingerprint.lower()
+    int(row.fingerprint, 16)
+    assert row.entry_count == expected_entry_count
+    assert row.mapped_count == 1
+    assert abs(row.dir_mtime - expected_mtime) < 1e-6
+    assert count == 1
+
+
+def test_missing_base_path_stores_nothing(run_db, tmp_path):
+    base_path_str = str(tmp_path / "does-not-exist")
+
+    async def exercise(db):
+        source = RegisteredSource(
+            name="Missing Path Source",
+            source_type="manual",
+            base_path=base_path_str,
+        )
+        db.add(source)
+        await db.commit()
+
+        await scan_source_items(source.id, db=db)
+
+        row = await get_fingerprint(db, source.id, "")
+        count = (
+            await db.execute(
+                select(func.count())
+                .select_from(ScanFingerprint)
+                .where(ScanFingerprint.source_id == source.id)
+            )
+        ).scalar_one()
+        return row, count
+
+    row, count = run_db(exercise)
+
+    assert row is None
+    assert count == 0
