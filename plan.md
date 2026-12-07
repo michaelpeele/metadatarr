@@ -51,8 +51,8 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
 
 Server-side contract work only. Consumer-side provider tasks live in the Splitarr and Curatarr repos. Run after the hash-skip sprint. Contract: [PLAN-metadatarr-integration-overview.md](.project_documents/PLAN-metadatarr-integration-overview.md).
 
-- [ ] [sprint:metadatarr-integration] Require API key on `GET /v1/metadata/search` — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
-  - [ ] Test: search without key/session returns 401, with key returns 200 — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
+- [x] [sprint:metadatarr-integration] Require API key on `GET /v1/metadata/search` — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
+  - [x] Test: search without key/session returns 401, with key returns 200 — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
 - [ ] [sprint:metadatarr-integration] Add `get_season` to TMDB provider — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
 - [ ] [sprint:metadatarr-integration] Add `seasons=` episode lists to TV details with cache refill — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
   - [ ] Test: stale cache without season data refills once, repeat call hits cache — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).

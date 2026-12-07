@@ -220,6 +220,7 @@ async def search_media(
     tvdb: Optional[TVDBProvider] = Depends(_optional_tvdb),
     omdb: Optional[OMDBProvider] = Depends(_optional_omdb),
     anilist: Optional[AniListProvider] = Depends(_optional_anilist),
+    current_key: str = Depends(get_current_api_key),
 ):
     """Search one provider or all enabled providers for movies or TV shows."""
     try:

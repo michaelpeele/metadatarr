@@ -7,9 +7,33 @@ from sqlalchemy import select
 from app.models import CachedImage, CachedMetadataAccess
 
 
-def test_metadata_search_miss_and_hit_with_stub(client, stub_tmdb, run_db):
+def test_metadata_search_requires_api_key(client, auth_headers, stub_tmdb):
+    stub_tmdb.search_results = [
+        {"id": 11, "title": "Hit", "vote_average": 8.0, "vote_count": 10}
+    ]
+
+    rejected = client.get(
+        "/v1/metadata/search", params={"q": "Hit", "media_type": "movie"}
+    )
+    assert rejected.status_code == 401
+    assert rejected.headers.get("www-authenticate") == "Bearer"
+
+    accepted = client.get(
+        "/v1/metadata/search",
+        params={"q": "Hit", "media_type": "movie"},
+        headers=auth_headers,
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["candidates"][0]["title"] == "Hit"
+
+
+def test_metadata_search_miss_and_hit_with_stub(client, auth_headers, stub_tmdb, run_db):
     stub_tmdb.search_results = []
-    miss = client.get("/v1/metadata/search", params={"q": "Nope", "media_type": "movie"})
+    miss = client.get(
+        "/v1/metadata/search",
+        params={"q": "Nope", "media_type": "movie"},
+        headers=auth_headers,
+    )
 
     assert miss.status_code == 200
     assert miss.json() == {"candidates": [], "total_results": 0, "page": 1}
@@ -24,7 +48,11 @@ def test_metadata_search_miss_and_hit_with_stub(client, stub_tmdb, run_db):
             "media_type": "movie",
         }
     ]
-    hit = client.get("/v1/metadata/search", params={"q": "Hit", "media_type": "movie"})
+    hit = client.get(
+        "/v1/metadata/search",
+        params={"q": "Hit", "media_type": "movie"},
+        headers=auth_headers,
+    )
 
     assert hit.status_code == 200
     candidates = hit.json()["candidates"]
@@ -237,7 +265,7 @@ def test_image_proxy_rejects_invalid_size(client, auth_headers):
 
 
 def test_metadata_all_providers_merge_with_dedupe_and_order(
-    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+    client, auth_headers, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
 ):
     set_enabled_providers(["anilist", "omdb", "tvdb", "tmdb"])
     stub_tmdb.search_results = [
@@ -251,6 +279,7 @@ def test_metadata_all_providers_merge_with_dedupe_and_order(
     response = client.get(
         "/v1/metadata/search",
         params={"q": "Merge", "media_type": "movie", "provider": "all"},
+        headers=auth_headers,
     )
 
     assert response.status_code == 200
@@ -275,7 +304,7 @@ def test_metadata_all_providers_merge_with_dedupe_and_order(
 
 
 def test_metadata_all_providers_respects_enabled_subset(
-    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+    client, auth_headers, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
 ):
     set_enabled_providers(["omdb", "tmdb"])
     stub_tmdb.search_results = [{"id": 10, "title": "TMDB Only"}]
@@ -284,6 +313,7 @@ def test_metadata_all_providers_respects_enabled_subset(
     response = client.get(
         "/v1/metadata/search",
         params={"q": "Subset", "media_type": "tv", "provider": "all"},
+        headers=auth_headers,
     )
 
     assert response.status_code == 200
@@ -296,13 +326,14 @@ def test_metadata_all_providers_respects_enabled_subset(
 
 
 def test_metadata_all_providers_empty_enabled_set_returns_empty(
-    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+    client, auth_headers, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
 ):
     set_enabled_providers([])
 
     response = client.get(
         "/v1/metadata/search",
         params={"q": "Empty", "media_type": "movie", "provider": "all"},
+        headers=auth_headers,
     )
 
     assert response.status_code == 200
@@ -314,7 +345,7 @@ def test_metadata_all_providers_empty_enabled_set_returns_empty(
 
 
 def test_metadata_all_providers_isolates_provider_failure(
-    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+    client, auth_headers, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
 ):
     stub_tmdb.search_results = [{"id": 1, "title": "TMDB"}]
     stub_tvdb.search_results = [{"id": 2, "title": "TVDB"}]
@@ -328,6 +359,7 @@ def test_metadata_all_providers_isolates_provider_failure(
     response = client.get(
         "/v1/metadata/search",
         params={"q": "Partial", "media_type": "movie", "provider": "all"},
+        headers=auth_headers,
     )
 
     assert response.status_code == 200
@@ -340,7 +372,7 @@ def test_metadata_all_providers_isolates_provider_failure(
 
 
 def test_metadata_single_provider_behavior_unchanged(
-    client, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
+    client, auth_headers, set_enabled_providers, stub_tmdb, stub_tvdb, stub_omdb, stub_anilist
 ):
     set_enabled_providers(["tvdb"])
     stub_tmdb.search_results = [{"id": 5, "title": "Single"}]
@@ -348,6 +380,7 @@ def test_metadata_single_provider_behavior_unchanged(
     response = client.get(
         "/v1/metadata/search",
         params={"q": "Single", "media_type": "movie", "provider": "tmdb"},
+        headers=auth_headers,
     )
 
     assert response.status_code == 200
