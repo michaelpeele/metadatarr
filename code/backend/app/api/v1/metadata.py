@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.core.security import get_current_api_key
 from app.core.validation import MAX_ID, MAX_SEARCH_QUERY_LENGTH, ensure_non_blank
 from app.models import ManualMatch, RegisteredSource, CachedMetadata, Setting
-from app.services.metadata import CacheService
+from app.services.metadata import CacheService, TMDB_IMAGE_BASE_URL
 from app.services.providers import (
     BaseProvider,
     TMDBProvider,
@@ -57,6 +57,8 @@ class MetadataResponse(BaseModel):
     first_air_date: Optional[str] = None
     poster_path: Optional[str] = None
     backdrop_path: Optional[str] = None
+    poster_url: Optional[str] = None
+    backdrop_url: Optional[str] = None
     vote_average: float
     vote_count: int
     genres: List[Dict[str, Any]] = []
@@ -79,6 +81,7 @@ class MetadataResponse(BaseModel):
     matched_tmdb_id: Optional[int] = None
     source_name: Optional[str] = None
     provider: str = "tmdb"
+    season_episodes: List[Dict[str, Any]] = []
 
 class MatchRequest(BaseModel):
     tmdb_id: int
@@ -277,12 +280,129 @@ async def search_media(
     except httpx.HTTPStatusError as e:
         raise HTTPException(status_code=e.response.status_code, detail=f"{label} search failed")
 
+def _parse_seasons(seasons: Optional[str]) -> List[int]:
+    if seasons is None:
+        return []
+    tokens = seasons.split(",")
+    if not tokens:
+        raise HTTPException(status_code=422, detail="seasons must contain integers between 0 and 1000")
+    parsed: List[int] = []
+    for token in tokens:
+        value = token.strip()
+        if value == "":
+            raise HTTPException(status_code=422, detail="seasons must contain integers between 0 and 1000")
+        try:
+            number = int(value, 10)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="seasons must contain integers between 0 and 1000")
+        if number < 0 or number > 1000:
+            raise HTTPException(status_code=422, detail="seasons must contain integers between 0 and 1000")
+        parsed.append(number)
+    return sorted(set(parsed))
+
+
+def _shape_season_payload(season_number: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+    episodes = []
+    for episode in payload.get("episodes") or []:
+        episodes.append(
+            {
+                "tmdb_id": episode.get("id"),
+                "episode_number": episode.get("episode_number"),
+                "title": episode.get("name"),
+                "overview": episode.get("overview"),
+                "runtime": episode.get("runtime"),
+                "air_date": episode.get("air_date"),
+            }
+        )
+    return {"season_number": season_number, "episodes": episodes}
+
+
+def _cached_season_numbers(details: Dict[str, Any]) -> set:
+    covered = set()
+    for entry in details.get("season_episodes") or []:
+        if isinstance(entry, dict) and "season_number" in entry:
+            covered.add(entry.get("season_number"))
+    return covered
+
+
+async def _fetch_seasons(
+    provider_service: BaseProvider, tmdb_id: int, season_numbers: List[int]
+) -> List[Dict[str, Any]]:
+    fetched: List[Dict[str, Any]] = []
+    for season_number in season_numbers:
+        try:
+            payload = await provider_service.get_season(tmdb_id, season_number)
+        except httpx.HTTPStatusError as exc:
+            if exc.response is not None and exc.response.status_code == 404:
+                continue
+            continue
+        except httpx.HTTPError:
+            continue
+        if payload is None:
+            continue
+        fetched.append(_shape_season_payload(season_number, payload))
+    return fetched
+
+
+def _merge_season_episodes(details: Dict[str, Any], additions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    merged = dict(details)
+    existing = list(merged.get("season_episodes") or [])
+    by_number: Dict[Any, Dict[str, Any]] = {}
+    for entry in existing:
+        if isinstance(entry, dict) and "season_number" in entry:
+            by_number[entry.get("season_number")] = entry
+        # keep malformed entries out of the indexed map; they will be dropped on merge
+    for entry in additions:
+        by_number[entry.get("season_number")] = entry
+    merged["season_episodes"] = sorted(
+        by_number.values(), key=lambda item: item.get("season_number", 0)
+    )
+    return merged
+
+
+def _tmdb_image_url(provider_name: Any, path: Any) -> Optional[str]:
+    """Absolute w500 TMDB image URL for a raw path, or None.
+
+    Only TMDB stores relative paths; other providers already put absolute
+    URLs in ``poster_path``/``backdrop_path``, so the gate prevents
+    double-prefixing them.
+    """
+    if provider_name == "tmdb" and path:
+        return f"{TMDB_IMAGE_BASE_URL}/w500{path}"
+    return None
+
+
+def _build_metadata_response(
+    details: Dict[str, Any], matched_by_manual: bool
+) -> MetadataResponse:
+    """Build a detail response, deriving absolute image URLs at response time.
+
+    Works on a copy and strips any pre-existing ``poster_url``/
+    ``backdrop_url`` keys, so derived URLs are never written back into the
+    cached ``raw_json`` payload and a cached row carrying those keys cannot
+    collide with the explicit values below. Legacy cached rows have no
+    ``provider`` key; they predate multi-provider support, so default to
+    ``"tmdb"``.
+    """
+    payload = dict(details)
+    payload.pop("poster_url", None)
+    payload.pop("backdrop_url", None)
+    payload.pop("matched_by_manual", None)
+    provider_name = payload.get("provider", "tmdb")
+    payload["poster_url"] = _tmdb_image_url(provider_name, payload.get("poster_path"))
+    payload["backdrop_url"] = _tmdb_image_url(
+        provider_name, payload.get("backdrop_path")
+    )
+    return MetadataResponse(**payload, matched_by_manual=matched_by_manual)
+
+
 @router.get("/{tmdb_id}", response_model=MetadataResponse)
 async def get_media_metadata(
     tmdb_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     source_id: Optional[int] = Query(None, ge=1, le=MAX_ID),
     provider: str = Query("tmdb", pattern="^(tmdb|tvdb|omdb|anilist)$"),
+    seasons: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
     cache: CacheService = Depends(get_cache_service),
     tmdb: Optional[TMDBProvider] = Depends(_optional_tmdb),
@@ -296,6 +416,8 @@ async def get_media_metadata(
     identity = provider
     label = identity.upper()
     manual_match = None
+    requested_seasons = _parse_seasons(seasons)
+    seasons_honoured = bool(requested_seasons) and media_type == "tv" and identity == "tmdb"
 
     # Check for manual match override
     if source_id:
@@ -312,25 +434,42 @@ async def get_media_metadata(
         if manual_match:
             # Override with matched TMDB ID
             tmdb_id = manual_match.tmdb_id
-    
+
     # Check cache first
     cached = await cache.get_cached_metadata(media_type, tmdb_id, identity)
     if cached:
+        cached_details = dict(cached)
+        if seasons_honoured:
+            missing = [n for n in requested_seasons if n not in _cached_season_numbers(cached_details)]
+            if missing:
+                fetched = await _fetch_seasons(provider_service, tmdb_id, missing)
+                if fetched:
+                    cached_details = _merge_season_episodes(cached_details, fetched)
+                    await cache.set_cached_metadata(media_type, tmdb_id, identity, cached_details)
         await cache.record_metadata_access(media_type, tmdb_id, identity)
-        return MetadataResponse(**cached, matched_by_manual=bool(source_id and manual_match))
-    
+        return _build_metadata_response(
+            cached_details, matched_by_manual=bool(source_id and manual_match)
+        )
+
     # Fetch from the selected provider
     try:
         details = dict(await provider_service.get_details(tmdb_id, media_type))
         images = await provider_service.get_images(tmdb_id, media_type)
         details["images"] = images
         details["provider"] = identity
-        
+        if seasons_honoured:
+            fetched = await _fetch_seasons(provider_service, tmdb_id, requested_seasons)
+            details["season_episodes"] = sorted(
+                fetched, key=lambda item: item.get("season_number", 0)
+            )
+
         # Cache the result under the provider identity
         await cache.set_cached_metadata(media_type, tmdb_id, identity, details)
         await cache.record_metadata_access(media_type, tmdb_id, identity)
 
-        return MetadataResponse(**details, matched_by_manual=bool(source_id and manual_match))
+        return _build_metadata_response(
+            details, matched_by_manual=bool(source_id and manual_match)
+        )
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
             raise HTTPException(status_code=404, detail="Media not found")
