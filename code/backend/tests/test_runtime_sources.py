@@ -1,5 +1,6 @@
 """Runtime coverage for source registration and item scanning."""
 
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -284,3 +285,207 @@ def test_stale_match_row_is_counted_after_source_delete(client, auth_headers, so
     assert run_db(count_matches) == 1
     assert client.delete(f"/v1/sources/{source['id']}", headers=auth_headers).status_code == 204
     assert run_db(count_matches) == 0
+
+
+def test_untouched_dir_second_scan_skips_listdir(
+    client, auth_headers, tmp_path, monkeypatch
+):
+    # ``local_title`` equals the folder name so the disk construction (first
+    # scan) and the DB-only construction (fast-path second scan) agree.
+    folders = [("Alpha (2020)", 2020, 101), ("Beta 2021", 2021, 102)]
+    for folder_name, _year, _tmdb_id in folders:
+        (tmp_path / folder_name).mkdir()
+
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={
+            "name": "Fast Path Source",
+            "source_type": "manual",
+            "base_path": str(tmp_path),
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    for folder_name, year, tmdb_id in folders:
+        match = client.post(
+            "/v1/matches",
+            headers=auth_headers,
+            json={
+                "source_id": source_id,
+                "media_type": "movie",
+                "local_title": folder_name,
+                "local_year": year,
+                "local_folder_path": folder_name,
+                "tmdb_id": tmdb_id,
+            },
+        )
+        assert match.status_code == 201
+
+    params = {"media_type": "all", "filter": "all"}
+    first = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert first.status_code == 200
+    first_payload = first.json()
+    assert {item["title"] for item in first_payload["items"]} == {
+        "Alpha (2020)",
+        "Beta 2021",
+    }
+
+    listdir_calls = []
+    real_listdir = os.listdir
+
+    def counting_listdir(path="."):
+        listdir_calls.append(path)
+        return real_listdir(path)
+
+    monkeypatch.setattr(os, "listdir", counting_listdir)
+
+    second = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert second.status_code == 200
+    assert listdir_calls == []
+    assert second.json() == first_payload
+
+
+def test_new_folder_appears_despite_stored_root_row(
+    client, auth_headers, tmp_path
+):
+    (tmp_path / "Alpha (2020)").mkdir()
+
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={
+            "name": "New Folder Source",
+            "source_type": "manual",
+            "base_path": str(tmp_path),
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    match = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source_id,
+            "media_type": "movie",
+            "local_title": "Alpha (2020)",
+            "local_year": 2020,
+            "local_folder_path": "Alpha (2020)",
+            "tmdb_id": 101,
+        },
+    )
+    assert match.status_code == 201
+
+    params = {"media_type": "all", "filter": "all"}
+    first = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert first.status_code == 200
+    assert {item["title"] for item in first.json()["items"]} == {"Alpha (2020)"}
+
+    (tmp_path / "Gamma 2022").mkdir()
+    # Bump the root mtime so the change is visible regardless of filesystem
+    # mtime granularity.
+    root_stat = tmp_path.stat()
+    os.utime(tmp_path, (root_stat.st_atime, root_stat.st_mtime + 10))
+
+    second = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert second.status_code == 200
+    payload = second.json()
+    assert {item["title"] for item in payload["items"]} == {
+        "Alpha (2020)",
+        "Gamma 2022",
+    }
+    gamma = next(item for item in payload["items"] if item["title"] == "Gamma 2022")
+    assert gamma["matched"] is False
+    assert gamma["match_id"] is None
+
+
+def test_deleted_match_reflected_despite_unchanged_root_mtime(
+    client, auth_headers, tmp_path, run_db
+):
+    for folder_name in ["Alpha (2020)", "Beta 2021"]:
+        (tmp_path / folder_name).mkdir()
+
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={
+            "name": "Deleted Match Source",
+            "source_type": "manual",
+            "base_path": str(tmp_path),
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    for folder_name, year, tmdb_id in [
+        ("Alpha (2020)", 2020, 101),
+        ("Beta 2021", 2021, 102),
+    ]:
+        match = client.post(
+            "/v1/matches",
+            headers=auth_headers,
+            json={
+                "source_id": source_id,
+                "media_type": "movie",
+                "local_title": folder_name,
+                "local_year": year,
+                "local_folder_path": folder_name,
+                "tmdb_id": tmdb_id,
+            },
+        )
+        assert match.status_code == 201
+
+    params = {"media_type": "all", "filter": "all"}
+    first = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert first.status_code == 200
+    first_beta = next(
+        item for item in first.json()["items"] if item["title"] == "Beta 2021"
+    )
+    assert first_beta["matched"] is True
+
+    async def delete_beta_match(db):
+        from sqlalchemy import select
+
+        result = await db.execute(
+            select(ManualMatch).where(
+                ManualMatch.local_folder_path == "Beta 2021"
+            )
+        )
+        beta = result.scalar_one()
+        beta_id = beta.id
+        await db.delete(beta)
+        await db.commit()
+        return beta_id
+
+    run_db(delete_beta_match)
+
+    # No filesystem writes since the first scan, so the root mtime is
+    # unchanged; the intact guard must force the full path and reflect the
+    # deletion.
+    second = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert second.status_code == 200
+    payload = second.json()
+    assert payload["total_items"] == 2
+    assert payload["matched_count"] == 1
+    assert payload["unmatched_count"] == 1
+    beta = next(item for item in payload["items"] if item["title"] == "Beta 2021")
+    assert beta["matched"] is False
+    assert beta["match_id"] is None
+    alpha = next(
+        item for item in payload["items"] if item["title"] == "Alpha (2020)"
+    )
+    assert alpha["matched"] is True

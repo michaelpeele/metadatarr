@@ -19,6 +19,8 @@ from app.core.validation import (
 from app.models import RegisteredSource, ManualMatch
 from app.services.scan_fingerprint import (
     fingerprint_entries,
+    get_fingerprint,
+    mappings_intact,
     stat_entry,
     store_fingerprint,
 )
@@ -222,18 +224,75 @@ async def scan_source_items(
             raise HTTPException(status_code=404, detail="Source not found")
     
         base_path = FilePath(source.base_path)
-    
+
+        # Root dir_mtime fast path: when a stored root fingerprint row exists,
+        # the source root mtime is unchanged (within 1e-6) and the stored
+        # mapped_count still matches the live ManualMatch count, no top-level
+        # entry can have been added, removed, or renamed -- which is all this
+        # scan reads. Skip listing entirely and build items from DB matches
+        # only via the DB-only branch below (disk_items stays empty). Any
+        # doubt (no row, dir_mtime None or different, stat failure, match
+        # count differs) falls through to the full scan unchanged.
+        #
+        # A hit is only taken when DB-only reconstruction is provably the
+        # same item list the full scan would return: the stored entry_count
+        # must equal the stored mapped_count (comparing two stored values
+        # needs no listing, unlike counting current entries) and every match
+        # must reconstruct exactly as a matched disk item would -- its
+        # ``local_folder_path`` is exactly its folder key (last component,
+        # no prefix), its ``local_title`` equals that key, and its
+        # ``local_year`` equals the year parsed from that key. Otherwise a
+        # hit would silently rename matched items to their stored titles
+        # and drop unmatched disk folders. Matches loaded for this check
+        # are reused below.
+        fast_path = False
+        matches: Optional[List[ManualMatch]] = None
+        stored_root = await get_fingerprint(db, source_id, "")
+        if stored_root is not None and stored_root.dir_mtime is not None:
+            try:
+                current_mtime = FilePath(source.base_path).stat().st_mtime
+            except OSError:
+                current_mtime = None
+            if (
+                current_mtime is not None
+                and abs(stored_root.dir_mtime - current_mtime) < 1e-6
+                and stored_root.entry_count == stored_root.mapped_count
+                and await mappings_intact(db, source_id, stored_root.mapped_count)
+            ):
+                match_result = await db.execute(
+                    select(ManualMatch).where(
+                        ManualMatch.source_id == source_id
+                    )
+                )
+                matches = match_result.scalars().all()
+                reconstructable = len(matches) == stored_root.mapped_count
+                if reconstructable:
+                    for m in matches:
+                        folder_key = (
+                            m.local_folder_path.rstrip('/').split('/')[-1]
+                        )
+                        if not (
+                            m.local_folder_path == folder_key
+                            and m.local_title == folder_key
+                            and m.local_year
+                            == _parse_year_from_name(folder_key)
+                        ):
+                            reconstructable = False
+                            break
+                if reconstructable:
+                    fast_path = True
+
         # Scan filesystem
         disk_items: List[SourceItem] = []
         # Root fingerprint inputs, captured only on the successful full-scan
         # path. ``root_fingerprint_ready`` stays False (store nothing) when the
-        # base path is missing/not a directory, the root stat fails, or an entry
-        # vanishes mid-scan.
+        # base path is missing/not a directory, the root stat fails, an entry
+        # vanishes mid-scan, or the dir_mtime fast path above hits.
         root_mtime: Optional[float] = None
         entry_count: int = 0
         root_fingerprint: Optional[str] = None
         root_fingerprint_ready: bool = False
-        if base_path.exists() and base_path.is_dir():
+        if not fast_path and base_path.exists() and base_path.is_dir():
             try:
                 root_mtime = base_path.stat().st_mtime
             except OSError:
@@ -269,11 +328,13 @@ async def scan_source_items(
                 root_fingerprint = fingerprint_entries(fingerprint_parts)
                 root_fingerprint_ready = True
     
-        # Get all matches for this source
-        match_result = await db.execute(
-            select(ManualMatch).where(ManualMatch.source_id == source_id)
-        )
-        matches = match_result.scalars().all()
+        # Get all matches for this source (already loaded above when the
+        # fast-path check needed to verify DB-only reconstruction).
+        if matches is None:
+            match_result = await db.execute(
+                select(ManualMatch).where(ManualMatch.source_id == source_id)
+            )
+            matches = match_result.scalars().all()
         mapped_count = len(matches)
     
         # Build lookup by folder path
