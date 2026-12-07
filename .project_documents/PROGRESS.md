@@ -4,6 +4,37 @@
 
 ---
 
+## Session 22 — Hash-skip validation: record evidence and tick final box (2026-12-07)
+
+**Goal:** Final hash-skip sprint task per `.project_documents/PLAN-hash-skip-validation.md` step 6 and `plan.md` line 48: re-run the named backend/plan-link checks, run the live smoke (import twice, then `full=true`), record exact evidence here, and tick line 48 only after the evidence is written. Reporting only — no product code, test rewrites, gate wording, or plan restructuring in this task.
+
+**Baseline:** `git status`/`git diff --stat` at step start showed the pre-existing dirty tree (16 tracked files, 728 insertions / 160 deletions, including `plan.md` lines 46–47 already ticked in the working tree) plus untracked hash-skip/metadatarr-integration plan docs and frontend files — all pre-existing other work, left untouched. Disk: `df -h /var/tmp/looparr-build/metadatarr` => `/dev/mmcblk0p2 29G 28G 877M 97% /`; existing build-cache venv reused (`PATH=/var/tmp/looparr-build/metadatarr/venv/bin:$PATH`, pytest 9.2.0; system `python3` has no pytest), all bytecode under `/var/tmp/looparr-build/metadatarr/pycache`, logs under `/var/tmp/looparr-build/metadatarr/`. No installs, no image build queued (reporting task; no Docker on this host).
+
+**Re-run evidence (validation doc steps 1–3):**
+
+- Plan links: `node scripts/test-plan-links.js` => `plan link tests passed`, exit 0.
+- Backend suite: `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests -v` (venv `python3`; log `/var/tmp/looparr-build/metadatarr/backend-pytest2.log`) => **420 passed, 4110 warnings in 383.40s**, exit 0 — same count as Session 21.
+- Full `npm test`: not re-run as a chain, per handoff (rerun only the stages needed for evidence). The stage it halted on in Session 21 was re-run directly: `node scripts/test-production-gate.js` => exit 1, `AssertionError` expecting /Build from current source: `cd code/frontend && npm run build`/ in `plan.md`, while the gate (line 5) words it `build \`cd code/frontend && npm run build\``. Identical pre-existing wording drift to Session 21; recorded, not fixed here (gate wording and script are out of scope for this task).
+
+**Live smoke evidence (validation doc step 5):** Isolated live HTTP instance on this host (the production app is reachable at the `metadatarr` tailscale host — `GET http://100.99.213.64:5252/health` => 200 `{"status":"healthy","service":"MetaDatarr"}` — but no production API key is available in this step and that host cannot see this host's `/var/tmp` temp library, so no production source was created or touched). Fresh run this session: pre-existing build-cache runner `/var/tmp/looparr-build/metadatarr/smoke_runner.py` (log `/var/tmp/looparr-build/metadatarr/smoke-run2.log`, run 2026-12-07T04:35Z) spawned `/var/tmp/looparr-build/metadatarr/venv/bin/python3 -m uvicorn app.main:app` on `127.0.0.1:5299` (cwd `code/backend`) with a throwaway temp DB (`/var/tmp/looparr-build/metadatarr/smoke/metadatarr.db`), throwaway initial API key, and `DEFAULT_ENABLED_PROVIDERS=anilist`. Temp library: `Akira (1988)/movie.mkv`, `Cowboy Bebop (1998)/episode.mkv`. Requests and observed counters:
+
+- `GET /health` => 200 `{"status":"healthy","service":"MetaDatarr"}`.
+- `POST /v1/sources {"name":"hash-skip-smoke","source_type":"manual","base_path":"/var/tmp/looparr-build/metadatarr/smoke/library"}` => 201, `id=1`.
+- `GET /v1/sources/1/items?full=true` => 200, `total_items=2`, `unmatched_count=2` (Akira (1988) 1988; Cowboy Bebop (1998) 1998).
+- Run 1: `POST /v1/import/start` => 202, then `GET /v1/import/status` completed => `total=2, cached=2, unchanged=0, skipped=0, failed=0, last_error=null, phase=complete` (job `8101428b345048bf8a5ec9cd4dc64aa8`).
+- Run 2: `POST /v1/import/start` => 202, status completed => **`total=2, cached=0, unchanged=2, skipped=0, failed=0, last_error=null`** (job `fe7d9f4bed7d477681e1db3196e078d7`) — confirms `unchanged > 0`, `cached == 0`, and no provider-error entries on the second run.
+- Between runs 2 and 3, the temp DB's `cached_metadata` rows were deleted (2 -> 0, disclosed manipulation on the throwaway DB only) so the `full=true` run's reprocessing is visible in the counters instead of as cache-hit `skipped`.
+- Run 3: `POST /v1/import/start?full=true` => 202, status completed => **`total=2, cached=2, unchanged=0, skipped=0, failed=0, last_error=null`** (job `066cf20f9f59411cb5243ffc24739c7d`) — confirms `full=true` bypasses the fingerprint skip and reprocesses.
+- Cleanup: uvicorn stopped, port 5299 no longer answers, smoke temp dir removed.
+
+**Contradiction check:** The re-run counters (420 passed; plan links passed; run1 `cached=2`, run2 `unchanged=2/cached=0/failed=0`, full run `cached=2/unchanged=0`) confirm the already-ticked `plan.md` lines 46–47 rather than contradicting them. The one standing failure remains the pre-existing `npm test` halt at `test-production-gate.js` recorded in Session 21 and re-confirmed above; per the handoff it is treated as a recorded pre-existing failure, not fixed here. This task made no `code/frontend` changes, so no production-gate promotion arises from it; the dirty frontend files in the tree are pre-existing other work, untouched.
+
+**Scope check:** This task changed only `.project_documents/PROGRESS.md` (this entry) and the `plan.md` line 48 tick (lines 46–47 ticks were already in the working tree at baseline and are included only because `plan.md` is the staged file for this task). No code, test, script, or frontend file was modified; every other baseline-modified/untracked file was left exactly as found. No image build queued.
+
+**Result:** Evidence recorded above; `plan.md` line 48 ticked only after this entry was written.
+
+---
+
 ## Session 21 — Hash-skip validation (Backend): full backend + plan-link tests (2026-12-07)
 
 **Goal:** Test-and-report validation for the hash-skip backend sprint per `.project_documents/PLAN-hash-skip-validation.md`: run the backend suite and plan-link tests (primary gates), record `npm test` separately, tick only the `(validation: Backend)` task in `plan.md` if every required check passes. No source changes in this task; live smoke and the final evidence/tick tasks remain separate later tasks.

@@ -43,9 +43,9 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
   - [x] Test: failed item stores no fingerprint; others store — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
 - [x] [sprint:hash-skip] Fill remaining hash-skip test gaps — see [PLAN-hash-skip-tests.md](.project_documents/PLAN-hash-skip-tests.md).
   - [x] Test: rename, empty folder, and `last_scanned_at` 404 cases — see [PLAN-hash-skip-tests.md](.project_documents/PLAN-hash-skip-tests.md).
-- [ ] [sprint:hash-skip] (validation: Backend) Run full backend + plan-link tests — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
-- [ ] [sprint:hash-skip] Live smoke: import twice, then `full=true` import — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
-- [ ] [sprint:hash-skip] Record evidence in PROGRESS and tick boxes — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
+- [x] [sprint:hash-skip] (validation: Backend) Run full backend + plan-link tests — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
+- [x] [sprint:hash-skip] Live smoke: import twice, then `full=true` import — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
+- [x] [sprint:hash-skip] Record evidence in PROGRESS and tick boxes — see [PLAN-hash-skip-validation.md](.project_documents/PLAN-hash-skip-validation.md).
 
 ## Sprint: MetaDatarr as provider for Splitarr + Curatarr
 
