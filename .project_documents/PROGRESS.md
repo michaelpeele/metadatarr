@@ -4,6 +4,22 @@
 
 ---
 
+## Session 20 — Hash-skip: failed item stores no fingerprint; others store (2026-12-07)
+
+**Goal:** Verify the backend test proving that when the provider raises for one item during bulk import, no fingerprint row is stored for that item, other items are stored, and `failed` increments as today. Acceptance bullet in `.project_documents/PLAN-hash-skip-import-integration.md` (line 35). Test-only; no source change expected.
+
+**Implementation:** `code/backend/tests/test_runtime_import_fingerprint_skip.py` already defined `test_provider_failure_stores_nothing_for_failed_item` (line 283), seeding Alpha (pre-seeded manual match, tmdb 101) and Beta (unmatched, tmdb 102) with `get_details` raising `detail boom 102` for id 102 via `_install_details(..., failing_ids={102})`. First import asserts `total == 2`, `cached == 1`, `failed == 1`, `unchanged == 0`, `skipped == 0`, `"detail boom 102" in status["last_error"]`, Alpha row present with non-empty `fingerprint`, `entry_count == 1`, `mapped_count == 1`, `dir_mtime is None`, and Beta row `None`. Retry (details reinstalled without failures) asserts `unchanged == 1` (Alpha), `cached == 1`, `failed == 0`, `skipped == 0`, `detail_calls == [(102, "movie")]`, and Beta now stored. Added the one genuinely missing assertion: `beta_row["dir_mtime"] is None` on the second-run stored Beta row (per plan step 4, stored rows use `dir_mtime=None`). No other assertion was weakened, duplicated, or rewritten.
+
+**Verification evidence (all green, caches under `/var/tmp/looparr-build/metadatarr`):**
+- `mkdir -p /var/tmp/looparr-build/metadatarr/pycache && df -h /var/tmp/looparr-build/metadatarr` => `/dev/nvme0n1p2 235G 54G 172G 24% /` (172G available).
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import_fingerprint_skip.py -v -k provider_failure` => `1 passed, 6 deselected, 58 warnings in 2.58s`.
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import_fingerprint_skip.py -v` => `7 passed, 313 warnings in 13.23s` (no regressions).
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import.py -v -k failure` => `1 passed, 13 deselected, 61 warnings in 3.03s`.
+
+**Result:** Test passes; no defect found in `import_service.py`, so no source change and no production verification gate required. `plan.md` line 43 ticked only after verification passed; no other plan line changed (line 44 untouched). No image build queued (test-only change).
+
+---
+
 ## Session 19 — Hash-skip: one changed file reprocesses only that item (2026-12-07)
 
 **Goal:** Verify the backend test proving that when a single file inside one item folder changes, the next bulk import reprocesses only that item, every other item reports `unchanged`, and the unchanged items trigger zero provider search/fetch calls. Second acceptance bullet in `.project_documents/PLAN-hash-skip-import-integration.md` (line 32). Test-only; no source change expected.

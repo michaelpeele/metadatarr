@@ -334,3 +334,4 @@ def test_provider_failure_stores_nothing_for_failed_item(
     assert beta_row is not None
     assert beta_row["fingerprint"]
     assert beta_row["entry_count"] == 1
+    assert beta_row["dir_mtime"] is None
