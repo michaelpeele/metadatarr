@@ -37,9 +37,9 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
 - [x] [sprint:hash-skip] Add `full=true` to scan + import — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
   - [x] Test: `full=true` bypasses fast path and refreshes root row — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
   - [x] Test: `full=true` import bypasses cooldown — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
-- [ ] [sprint:hash-skip] Wire per-item fingerprint skip into bulk import — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
+- [x] [sprint:hash-skip] Wire per-item fingerprint skip into bulk import — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
   - [x] Test: second import all `unchanged`, zero provider calls — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
-  - [ ] Test: one changed file reprocesses only that item — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
+  - [x] Test: one changed file reprocesses only that item — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
   - [ ] Test: failed item stores no fingerprint; others store — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
 - [ ] [sprint:hash-skip] Fill remaining hash-skip test gaps — see [PLAN-hash-skip-tests.md](.project_documents/PLAN-hash-skip-tests.md).
   - [ ] Test: rename, empty folder, and `last_scanned_at` 404 cases — see [PLAN-hash-skip-tests.md](.project_documents/PLAN-hash-skip-tests.md).

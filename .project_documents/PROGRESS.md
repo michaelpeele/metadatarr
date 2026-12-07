@@ -4,6 +4,21 @@
 
 ---
 
+## Session 19 — Hash-skip: one changed file reprocesses only that item (2026-12-07)
+
+**Goal:** Verify the backend test proving that when a single file inside one item folder changes, the next bulk import reprocesses only that item, every other item reports `unchanged`, and the unchanged items trigger zero provider search/fetch calls. Second acceptance bullet in `.project_documents/PLAN-hash-skip-import-integration.md` (line 32). Test-only; no source change expected.
+
+**Implementation:** `code/backend/tests/test_runtime_import_fingerprint_skip.py` already defined `test_changed_file_reprocesses_only_that_item` (line 138) with helpers `_seed_item_with_file`, `_run_import`, `_reset_call_counts`, `_read_row`. It seeds Alpha (pre-seeded manual match, `video.mkv` 64 bytes) and Beta (unmatched), imports once (`cached == 2`), rewrites Alpha's `video.mkv` (64 → 128 bytes) and bumps `st_mtime_ns` by 1s via `os.utime`, then imports again expecting `total == 2`, `unchanged == 1`, `cached == 0`, `skipped == 1`, `failed == 0`, empty search/detail/image call lists, followed by a third import expecting `unchanged == 2`. No test or source edit was required — the existing test passed as written.
+
+**Verification evidence (all green, caches under `/var/tmp/looparr-build/metadatarr`):**
+- `mkdir -p /var/tmp/looparr-build/metadatarr && df -h /var/tmp/looparr-build/metadatarr` => `/dev/nvme0n1p2 939G 537G 364G 60% /` (364G available).
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import_fingerprint_skip.py -v -k changed_file` => `1 passed, 6 deselected, 78 warnings in 3.45s`.
+- `PYTHONPYCACHEPREFIX=/var/tmp/looparr-build/metadatarr/pycache python3 -m pytest code/backend/tests/test_runtime_import_fingerprint_skip.py -v` => `7 passed, 319 warnings in 13.65s` (no regressions).
+
+**Result:** Test passes; no defect found in `import_service.py` or `scan_fingerprint.py`, so no source change and no production verification gate required. `plan.md` line 42 ticked only after verification passed; no other plan line changed. No image build queued (test-only change).
+
+---
+
 ## Session 18 — Issue templates (2026-11-30)
 
 **Goal:** Add GitHub issue templates that match `CONTRIBUTING.md` conventions and route security reports privately.
@@ -834,6 +849,59 @@ Current work follows root [plan.md](../plan.md):
 **Result:** The UI logs in with a username/password session while API consumers keep bearer keys, nothing is reachable from the public internet, and the running instance serves the current source.
 
 **Follow-up (2026-12-03):** `/api/v1/auth/login` now throttles attempts per client IP — `LOGIN_MAX_ATTEMPTS` (5) within `LOGIN_LOCKOUT_WINDOW_SECONDS` (900), answering `429` with `Retry-After` and clearing the counter on success. The tracked `code/tailscale-serve.example.json` no longer enables Funnel and `scripts/test-https-config.js` asserts its absence, so copying the template cannot publish the UI.
+
+---
+
+## Session — Plex OAuth in Add Source (2026-12-03)
+
+**Goal:** Let a Plex source be added by signing in to Plex instead of typing an API URL and token.
+
+**Implementation:**
+- [x] `code/frontend/src/pages/SourcesPage.jsx`: the Add Source modal offers `Plex`, `Curatarr`, `Splitarr`, and `Manual / Local filesystem` (the only `source_type` values the API accepts), and for Plex shows the linked state, a `Link Plex account` button that runs the existing `/api/v1/plex/oauth/*` PIN flow, the discovered-server picker backed by `/api/v1/plex/servers/select`, and the encrypted-token note.
+- [x] Removed the `API URL` and `Plex API Token` inputs: `RegisteredSource` has no such columns, so those fields were never persisted. Sources now submit only `name`, `source_type`, and `base_path`; edits send only `name` and `base_path` because `SourceUpdate` does not accept `source_type`.
+- [x] Added `code/frontend/tests/sources-plex.test.jsx` (5 tests) covering the link prompt, the OAuth popup start, the server picker plus plex source creation, the media-path requirement, and the section hiding for non-Plex types.
+- [x] Documented the flow in `code/README.md` (Sources section) and ticked `plan.md` task `Plex OAuth 11`.
+
+**Verification evidence:**
+- [x] Frontend suite `48 passed` (43 before + 5 new); `npm run build` ok.
+- [x] `docker compose build metadatarr` + `up -d --no-deps metadatarr`; container `healthy`.
+- [x] Served `/var/www/html` matches `code/frontend/dist` byte for byte: `index.html b71c6b34…`, `assets/index-B0-EUFYO.js 17e0be47…`, `assets/index-DDF90Wxl.css 4a885d26…`, `favicon.svg 7d2d36a9…`, `apple-touch-icon.png df6f8e9e…`.
+- [x] `/api/v1/auth/status` → 200 and `POST /api/v1/auth/login` as `michaelpeele` → 200 through nginx after the recreate.
+- [x] The served bundle contains the new strings (`Link Plex account`, `Media path is required`).
+
+**Result:** Add Source for Plex now links the account and picks the server with no API URL or token entry. Note: the deployed container mounts only `metadatarr_data:/data`, so a source's media path must exist inside the container before scanning finds anything.
+
+### Fix — Plex sign-in page rejected the auth URL (2026-12-03)
+
+**Symptom:** in the live UI the Plex popup showed "We were unable to complete this request. You may now close this window." while the modal kept polling `GET /api/v1/plex/oauth/poll/{pin}` returning `{"linked":false}`.
+
+**Cause (two defects in `app/services/plex.py`):**
+- `POST /pins` was called without `strong=true`, so Plex issued a 4-character code. Those codes are only accepted by `plex.tv/link`; the hosted `app.plex.tv/auth` page needs the 25-character strong code.
+- The auth URL carried only `code`. Plex's hosted sign-in also requires `clientID` and `context[device][product]`; without them it renders the "unable to complete" page.
+
+**Change:** pin creation now uses `PLEX_PIN_CREATE_URL` (`/api/v2/pins?strong=true`), and `_build_auth_url(code, client_identifier)` encodes `clientID`, `code`, and `context[device][product]`. The PIN and token remain server-side; `clientID` is a public identifier and now appears in the URL as Plex requires. `test_runtime_plex.py` asserts the auth URL parameters and the strong pin URL.
+
+**Verification:** `pytest tests/test_runtime_plex.py` → `70 passed`; image rebuilt and recreated (`healthy`); live `POST /api/v1/plex/oauth/start` through nginx → `{"auth_url":"https://app.plex.tv/auth#?clientID=…&code=hd3urv6yor924nulnjfvtill1&context%5Bdevice%5D%5Bproduct%5D=MetaDatarr","pin_id":"1076086728"}`.
+
+### Fix — "Plex token storage is not configured" after a successful Plex sign-in (2026-12-03)
+
+**Symptom:** the Plex popup reported success, but the Add Source modal showed a red `Plex token storage is not configured` error above `Link Plex account` instead of the server picker.
+
+**Cause:** `PLEX_TOKEN_ENCRYPTION_KEY` was never set. `code/.env` carried only the login/session values, and `code/docker-compose.yml` forwarded a fixed environment list that did not include `PLEX_TOKEN_ENCRYPTION_KEY` or `PROVIDER_KEY_ENCRYPTION_KEY`, so the container could not see either key even when present in `.env`. `PlexService.save_token()` therefore raised `RuntimeError` from `app/core/crypto.py` and the poll endpoint answered `500` with that message.
+
+**Change:** generated both Fernet keys into the ignored `code/.env` and added `PLEX_TOKEN_ENCRYPTION_KEY=${PLEX_TOKEN_ENCRYPTION_KEY:-}` and `PROVIDER_KEY_ENCRYPTION_KEY=${PROVIDER_KEY_ENCRYPTION_KEY:-}` to the `metadatarr` service environment. Empty values keep the existing fail-closed behaviour (no secret is ever stored unencrypted) rather than introducing a new default.
+
+**Verification:** `docker compose up -d --no-deps metadatarr` recreated the container (`healthy`); `docker exec metadatarr env` shows both keys; `docker exec -w /app metadatarr python -c "from app.core.crypto import plex_token_cipher; plex_token_cipher()"` → `plex cipher ok`; `GET /api/v1/plex/status` through the tailnet listener → `200 {"linked":false,"selected_server":null}`; `node scripts/test-docker-hardening.js` → `docker hardening contract ok`. No image rebuild was needed because only compose and env values changed and the frontend bundle is unchanged.
+
+### Fix — no media path a source could point at (2026-12-03)
+
+**Symptom:** after linking Plex and selecting the server, the Add Source media path had nothing valid to enter.
+
+**Cause:** the app container mounted only `metadatarr_data:/data`, while `ensure source base_path` is scanned with `os.listdir` inside the container (`api/v1/sources.py`, `scan_source`). The host library (an NFS mount at `/mnt/data`) was invisible, so every source would scan an empty directory.
+
+**Change:** `code/docker-compose.yml` now bind-mounts `${MEDIA_ROOT:-/mnt/data}:/media:ro`, giving sources container paths such as `/media/movies` and `/media/tvshows`. Read-only because the backend only reads the library (the sole filesystem writes are the image cache under `/data`); `host_path` on a source remains operator metadata and is never used for scanning. Documented in `code/README.md` (Sources), `code/DOCKER.md`, and `code/.env.example`.
+
+**Verification:** container recreated (`healthy`); `docker exec metadatarr ls /media/movies` lists the library as uid `10001` (`12 Angry Men (1957)`, …); `GET /api/v1/plex/status` → `200 {"linked":true,"selected_server":"9f996f84…"}` (the stored token decrypts); `GET /api/v1/plex/servers` → `200` with `Mini Poitier`, `DaveFlix`, `FrickFlix`; `node scripts/test-docker-hardening.js` → `docker hardening contract ok`.
 
 ---
 
