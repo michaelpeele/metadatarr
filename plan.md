@@ -34,9 +34,9 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
 - [x] [sprint:hash-skip] Add 24h failed-search cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
   - [x] Test: fresh failed stamp skips search; aged stamp retries search — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
   - [x] Test: matched items never consult cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
-- [ ] [sprint:hash-skip] Add `full=true` to scan + import — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
-  - [ ] Test: `full=true` bypasses fast path and refreshes root row — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
-  - [ ] Test: `full=true` import bypasses cooldown — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
+- [x] [sprint:hash-skip] Add `full=true` to scan + import — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
+  - [x] Test: `full=true` bypasses fast path and refreshes root row — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
+  - [x] Test: `full=true` import bypasses cooldown — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
 - [ ] [sprint:hash-skip] Wire per-item fingerprint skip into bulk import — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
   - [ ] Test: second import all `unchanged`, zero provider calls — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).
   - [ ] Test: one changed file reprocesses only that item — see [PLAN-hash-skip-import-integration.md](.project_documents/PLAN-hash-skip-import-integration.md).

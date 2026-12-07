@@ -246,7 +246,7 @@ async def _import_one(
         return "cached"
 
 
-async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]:
+async def run_bulk_import(job_id: str, providers: ProviderMap, full: bool = False) -> Dict[str, Any]:
     """Background task: scan every source and pre-cache each item."""
     status = _empty_status()
     status.update(
@@ -272,7 +272,7 @@ async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]
         for source in sources:
             # Identical scan to GET /sources/{id}/items with all/all.
             scanned = await sources_api.scan_source_items(
-                source.id, media_type="all", filter="all"
+                source.id, media_type="all", filter="all", full=full
             )
             items.extend((source.id, item) for item in scanned.items)
 
@@ -291,7 +291,7 @@ async def run_bulk_import(job_id: str, providers: ProviderMap) -> Dict[str, Any]
                 outcome = "skipped"
                 try:
                     outcome = await _import_one(
-                        item, providers, available, source_id=source_id
+                        item, providers, available, source_id=source_id, full=full
                     )
                 except Exception as exc:  # continue past per-item failures
                     async with counter_lock:

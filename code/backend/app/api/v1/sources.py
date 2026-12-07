@@ -203,6 +203,7 @@ async def scan_source_items(
     media_type: str = "all",
     filter: str = "all",
     db: Optional[AsyncSession] = None,
+    full: bool = False,
 ) -> SourceItemsResponse:
     """Scan one source and cross-reference its folders with manual matches.
 
@@ -244,11 +245,13 @@ async def scan_source_items(
         # ``local_year`` equals the year parsed from that key. Otherwise a
         # hit would silently rename matched items to their stored titles
         # and drop unmatched disk folders. Matches loaded for this check
-        # are reused below.
+        # are reused below. ``full=True`` skips this check entirely, so
+        # the scan below always lists the directory and still refreshes
+        # the stored root row at the end.
         fast_path = False
         matches: Optional[List[ManualMatch]] = None
         stored_root = await get_fingerprint(db, source_id, "")
-        if stored_root is not None and stored_root.dir_mtime is not None:
+        if not full and stored_root is not None and stored_root.dir_mtime is not None:
             try:
                 current_mtime = FilePath(source.base_path).stat().st_mtime
             except OSError:
@@ -415,12 +418,13 @@ async def list_source_items(
     source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     media_type: str = Query("movie", pattern="^(movie|tv|all)$"),
     filter: str = Query("all", pattern="^(all|matched|unmatched)$"),
+    full: bool = Query(False),
     db: AsyncSession = Depends(get_db),
     current_key: str = Depends(get_current_api_key)
 ):
     """Scan a source's filesystem and return media items with match status."""
     return await scan_source_items(
-        source_id, media_type=media_type, filter=filter, db=db
+        source_id, media_type=media_type, filter=filter, db=db, full=full
     )
 
 

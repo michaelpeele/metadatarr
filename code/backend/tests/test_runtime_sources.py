@@ -1,12 +1,12 @@
 """Runtime coverage for source registration and item scanning."""
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from app.models import ManualMatch, RegisteredSource
+from app.models import ManualMatch, RegisteredSource, ScanFingerprint
 
 
 def test_source_crud(client, auth_headers, run_db):
@@ -349,6 +349,122 @@ def test_untouched_dir_second_scan_skips_listdir(
     assert second.status_code == 200
     assert listdir_calls == []
     assert second.json() == first_payload
+
+
+def test_full_true_bypasses_fast_path_and_refreshes_root_row(
+    client, auth_headers, tmp_path, monkeypatch, run_db
+):
+    # Same reconstructable matched setup as the fast-path test above:
+    # ``local_title`` equals the folder name so disk and DB-only item
+    # construction agree.
+    folders = [("Alpha (2020)", 2020, 101), ("Beta 2021", 2021, 102)]
+    for folder_name, _year, _tmdb_id in folders:
+        (tmp_path / folder_name).mkdir()
+
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={
+            "name": "Full Override Source",
+            "source_type": "manual",
+            "base_path": str(tmp_path),
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    for folder_name, year, tmdb_id in folders:
+        match = client.post(
+            "/v1/matches",
+            headers=auth_headers,
+            json={
+                "source_id": source_id,
+                "media_type": "movie",
+                "local_title": folder_name,
+                "local_year": year,
+                "local_folder_path": folder_name,
+                "tmdb_id": tmdb_id,
+            },
+        )
+        assert match.status_code == 201
+
+    async def read_root_rows(db):
+        from sqlalchemy import select
+
+        result = await db.execute(
+            select(ScanFingerprint).where(
+                ScanFingerprint.source_id == source_id,
+                ScanFingerprint.folder_key == "",
+            )
+        )
+        return [(row.id, row.updated_at) for row in result.scalars().all()]
+
+    params = {"media_type": "all", "filter": "all"}
+    first = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert first.status_code == 200
+    first_payload = first.json()
+    assert {item["title"] for item in first_payload["items"]} == {
+        "Alpha (2020)",
+        "Beta 2021",
+    }
+
+    root_rows = run_db(read_root_rows)
+    assert len(root_rows) == 1
+    root_id, first_updated_at = root_rows[0]
+    assert first_updated_at is not None
+
+    listdir_calls = []
+    real_listdir = os.listdir
+
+    def counting_listdir(path="."):
+        listdir_calls.append(path)
+        return real_listdir(path)
+
+    monkeypatch.setattr(os, "listdir", counting_listdir)
+
+    second = client.get(
+        f"/v1/sources/{source_id}/items", headers=auth_headers, params=params
+    )
+    assert second.status_code == 200
+    assert listdir_calls == []
+    assert second.json() == first_payload
+
+    # Backdate the root row so the refresh assertion below does not depend
+    # on timestamps differing within the same second.
+    backdated = datetime.utcnow() - timedelta(days=1)
+
+    async def backdate_root(db):
+        from sqlalchemy import select
+
+        result = await db.execute(
+            select(ScanFingerprint).where(
+                ScanFingerprint.source_id == source_id,
+                ScanFingerprint.folder_key == "",
+            )
+        )
+        row = result.scalar_one()
+        row.updated_at = backdated
+        await db.commit()
+
+    run_db(backdate_root)
+    listdir_calls.clear()
+
+    third = client.get(
+        f"/v1/sources/{source_id}/items",
+        headers=auth_headers,
+        params={"media_type": "all", "filter": "all", "full": "true"},
+    )
+    assert third.status_code == 200
+    assert len(listdir_calls) >= 1
+    assert third.json() == first_payload
+
+    root_rows_after = run_db(read_root_rows)
+    assert len(root_rows_after) == 1
+    assert root_rows_after[0][0] == root_id
+    assert root_rows_after[0][1] > backdated
+    assert root_rows_after[0][1] >= first_updated_at
 
 
 def test_new_folder_appears_despite_stored_root_row(

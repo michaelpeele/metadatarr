@@ -393,7 +393,7 @@ def test_bulk_import_threads_source_id_into_import_one(
 
     captured = []
 
-    async def fake_import_one(item, providers, available, source_id=None):
+    async def fake_import_one(item, providers, available, source_id=None, full=False):
         captured.append((source_id, item.folder_path))
         return "skipped"
 
@@ -465,6 +465,48 @@ def test_bulk_import_failed_search_cooldown_skips_second_run(
     assert status["skipped"] == 1
     assert status["failed"] == 0
     assert len(stub_tmdb.search_calls) == searches_after_first
+
+
+def test_bulk_import_full_true_bypasses_cooldown(
+    client, auth_headers, run_db, set_enabled_providers, source_factory, stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    (tmp_path / "Mystery 2023").mkdir()
+    source = source_factory(name="Full Import Source", base_path=str(tmp_path))
+    stub_tmdb.search_results = [
+        {"id": 999, "title": "Different", "release_date": "2001-01-01"}
+    ]
+    _install_details(stub_tmdb, {})
+
+    first = client.post("/v1/import/start", headers=auth_headers)
+    assert first.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    searches_after_first = len(stub_tmdb.search_calls)
+    assert searches_after_first > 0
+
+    stamp = _read_fingerprint(run_db, source["id"], "Mystery 2023")
+    assert stamp is not None
+    assert stamp["fingerprint"] is None
+    assert stamp["last_attempt_at"] is not None
+
+    second = client.post("/v1/import/start", headers=auth_headers)
+    assert second.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    assert len(stub_tmdb.search_calls) == searches_after_first
+
+    full_run = client.post("/v1/import/start?full=true", headers=auth_headers)
+    assert full_run.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    assert len(stub_tmdb.search_calls) > searches_after_first
 
 
 def test_bulk_import_aged_failed_stamp_retries_search(

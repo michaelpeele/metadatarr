@@ -7,7 +7,7 @@ last (or running) job without holding a request open.
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,6 +84,9 @@ async def _optional_anilist_safe(
 @router.post("/start", response_model=BulkImportStartResponse, status_code=status.HTTP_202_ACCEPTED)
 async def start_bulk_import(
     background_tasks: BackgroundTasks,
+    # ``full`` is a query parameter (not a body field) to match the
+    # ``GET /sources/{id}/items?full=true`` style.
+    full: bool = Query(False),
     db: AsyncSession = Depends(get_db),
     tmdb: Any = Depends(_optional_tmdb_safe),
     tvdb: Any = Depends(_optional_tvdb_safe),
@@ -105,7 +108,7 @@ async def start_bulk_import(
         "omdb": omdb,
         "anilist": anilist,
     }
-    background_tasks.add_task(import_service.run_bulk_import, job_id, providers)
+    background_tasks.add_task(import_service.run_bulk_import, job_id, providers, full=full)
     return await import_service.get_status(db)
 
 

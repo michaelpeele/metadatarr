@@ -834,3 +834,9 @@ Current work follows root [plan.md](../plan.md):
 **Result:** The UI logs in with a username/password session while API consumers keep bearer keys, nothing is reachable from the public internet, and the running instance serves the current source.
 
 **Follow-up (2026-12-03):** `/api/v1/auth/login` now throttles attempts per client IP — `LOGIN_MAX_ATTEMPTS` (5) within `LOGIN_LOCKOUT_WINDOW_SECONDS` (900), answering `429` with `Retry-After` and clearing the counter on success. The tracked `code/tailscale-serve.example.json` no longer enables Funnel and `scripts/test-https-config.js` asserts its absence, so copying the template cannot publish the UI.
+
+---
+
+## Hash-skip full override (2026-12-06)
+
+Added `full=true` (default `False`) to `GET /v1/sources/{id}/items` (forces the listdir scan past the root `dir_mtime` fast path, still refreshing the root fingerprint row) and to `POST /v1/import/start` as a query parameter, threaded through `run_bulk_import` into both `scan_source_items` and `_import_one` (bypassing the 24h failed-search cooldown). Files: `code/backend/app/api/v1/sources.py`, `code/backend/app/api/v1/import.py`, `code/backend/app/services/import_service.py`, `code/backend/tests/test_runtime_sources.py`, `code/backend/tests/test_runtime_import.py`, `plan.md`, `.project_documents/PROGRESS.md`. Verification: `pytest code/backend/tests/test_runtime_sources.py` → 21 passed; `pytest code/backend/tests/test_runtime_import.py` → 14 passed; `node scripts/test-plan-links.js` → passed; `node scripts/test-route-coverage.js` → passed. No production verification claimed.
