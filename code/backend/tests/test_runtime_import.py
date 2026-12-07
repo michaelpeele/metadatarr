@@ -1,14 +1,16 @@
 """Runtime coverage for bulk metadata import (library-wide pre-cache)."""
 
+import asyncio
 import json
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.api.v1 import metadata as metadata_api
 from app.api.v1 import sources as sources_api
-from app.models import CachedMetadata, Setting
+from app.models import CachedMetadata, ScanFingerprint, Setting
 from app.services import import_service
 
 
@@ -403,3 +405,213 @@ def test_bulk_import_threads_source_id_into_import_one(
     assert sorted(captured) == sorted(
         [(source["id"], "Alpha (2020)"), (source["id"], "Beta 2021")]
     )
+
+
+def _read_fingerprint(run_db, source_id, folder_key):
+    async def read(db):
+        row = (
+            await db.execute(
+                select(ScanFingerprint).where(
+                    ScanFingerprint.source_id == source_id,
+                    ScanFingerprint.folder_key == folder_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        return {
+            "fingerprint": row.fingerprint,
+            "entry_count": row.entry_count,
+            "mapped_count": row.mapped_count,
+            "dir_mtime": row.dir_mtime,
+            "last_attempt_at": row.last_attempt_at,
+        }
+
+    return run_db(read)
+
+
+def test_bulk_import_failed_search_cooldown_skips_second_run(
+    client, auth_headers, run_db, set_enabled_providers, source_factory, stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    (tmp_path / "Mystery 2023").mkdir()
+    source = source_factory(name="Cooldown Source", base_path=str(tmp_path))
+    stub_tmdb.search_results = [
+        {"id": 999, "title": "Different", "release_date": "2001-01-01"}
+    ]
+    _install_details(stub_tmdb, {})
+
+    first = client.post("/v1/import/start", headers=auth_headers)
+    assert first.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    searches_after_first = len(stub_tmdb.search_calls)
+    assert searches_after_first > 0
+
+    stamp = _read_fingerprint(run_db, source["id"], "Mystery 2023")
+    assert stamp is not None
+    assert stamp["fingerprint"] is None
+    assert stamp["entry_count"] is None
+    assert stamp["mapped_count"] is None
+    assert stamp["dir_mtime"] is None
+    assert stamp["last_attempt_at"] is not None
+
+    second = client.post("/v1/import/start", headers=auth_headers)
+    assert second.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    assert len(stub_tmdb.search_calls) == searches_after_first
+
+
+def test_bulk_import_aged_failed_stamp_retries_search(
+    client, auth_headers, run_db, set_enabled_providers, source_factory, stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    (tmp_path / "Mystery 2023").mkdir()
+    source = source_factory(name="Aged Stamp Source", base_path=str(tmp_path))
+    stub_tmdb.search_results = [
+        {"id": 999, "title": "Different", "release_date": "2001-01-01"}
+    ]
+    _install_details(stub_tmdb, {})
+
+    first = client.post("/v1/import/start", headers=auth_headers)
+    assert first.status_code == 202
+    client.get("/v1/import/status", headers=auth_headers)
+    searches_after_first = len(stub_tmdb.search_calls)
+    assert searches_after_first > 0
+
+    async def backdate(db):
+        row = (
+            await db.execute(
+                select(ScanFingerprint).where(
+                    ScanFingerprint.source_id == source["id"],
+                    ScanFingerprint.folder_key == "Mystery 2023",
+                )
+            )
+        ).scalar_one_or_none()
+        assert row is not None
+        row.last_attempt_at = datetime.utcnow() - timedelta(hours=25)
+        await db.commit()
+
+    run_db(backdate)
+
+    second = client.post("/v1/import/start", headers=auth_headers)
+    assert second.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["skipped"] == 1
+    assert status["failed"] == 0
+    assert len(stub_tmdb.search_calls) > searches_after_first
+
+
+def test_import_one_full_bypasses_cooldown_and_still_stamps(
+    run_db, set_enabled_providers, source_factory, stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    source = source_factory(name="Full Override Source", base_path=str(tmp_path))
+    stub_tmdb.search_results = [
+        {"id": 999, "title": "Different", "release_date": "2001-01-01"}
+    ]
+    _install_details(stub_tmdb, {})
+
+    async def seed(db):
+        db.add(
+            ScanFingerprint(
+                source_id=source["id"],
+                folder_key="Mystery 2023",
+                fingerprint="deadbeef",
+                entry_count=3,
+                mapped_count=1,
+                dir_mtime=123.0,
+                last_attempt_at=datetime.utcnow() - timedelta(hours=1),
+            )
+        )
+        await db.commit()
+
+    run_db(seed)
+
+    item = SimpleNamespace(
+        matched=False,
+        tmdb_id=None,
+        media_type=None,
+        title="Mystery 2023",
+        year=2023,
+        folder_path="Mystery 2023",
+    )
+
+    searches_before = len(stub_tmdb.search_calls)
+    outcome = asyncio.run(
+        import_service._import_one(
+            item,
+            {"tmdb": stub_tmdb},
+            ["tmdb"],
+            source_id=source["id"],
+            full=True,
+        )
+    )
+
+    assert outcome == "skipped"
+    assert len(stub_tmdb.search_calls) > searches_before
+
+    stamp = _read_fingerprint(run_db, source["id"], "Mystery 2023")
+    assert stamp is not None
+    assert stamp["fingerprint"] == "deadbeef"
+    assert stamp["entry_count"] == 3
+    assert stamp["mapped_count"] == 1
+    assert stamp["dir_mtime"] == 123.0
+    assert stamp["last_attempt_at"] is not None
+    assert stamp["last_attempt_at"] > datetime.utcnow() - timedelta(minutes=10)
+
+
+def test_bulk_import_matched_item_ignores_fresh_failed_stamp(
+    client, auth_headers, run_db, set_enabled_providers, source_factory, match_factory,
+    stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    (tmp_path / "Alpha (2020)").mkdir()
+    source = source_factory(name="Matched Cooldown Source", base_path=str(tmp_path))
+    match_factory(
+        source_id=source["id"],
+        media_type="movie",
+        local_title="Alpha",
+        local_year=2020,
+        local_folder_path="Alpha (2020)",
+        tmdb_id=101,
+    )
+
+    async def seed(db):
+        db.add(
+            ScanFingerprint(
+                source_id=source["id"],
+                folder_key="Alpha (2020)",
+                fingerprint=None,
+                entry_count=None,
+                mapped_count=None,
+                dir_mtime=None,
+                last_attempt_at=datetime.utcnow(),
+            )
+        )
+        await db.commit()
+
+    run_db(seed)
+    stub_tmdb.search_results = []
+    _install_details(stub_tmdb, {101: {"title": "Alpha"}})
+
+    started = client.post("/v1/import/start", headers=auth_headers)
+    assert started.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["total"] == 1
+    assert status["cached"] == 1
+    assert status["skipped"] == 0
+    assert status["failed"] == 0
+    assert stub_tmdb.search_calls == []
+    assert (101, "movie") in stub_tmdb.detail_calls
+
+    stamp = _read_fingerprint(run_db, source["id"], "Alpha (2020)")
+    assert stamp is not None
+    assert stamp["fingerprint"] is None
+    assert stamp["last_attempt_at"] is not None

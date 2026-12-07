@@ -31,9 +31,9 @@ Each task below is title-only. Detail lives in linked topic file. Executor reads
   - [x] Test: new folder appears despite stored row; deleted match reflected — see [PLAN-hash-skip-dir-mtime-fast-path.md](.project_documents/PLAN-hash-skip-dir-mtime-fast-path.md).
 - [x] [sprint:hash-skip] Pair bulk-import items with `source_id` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
   - [x] Thread `source_id` through `process` into `_import_one` — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
-- [ ] [sprint:hash-skip] Add 24h failed-search cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
-  - [ ] Test: fresh failed stamp skips search; aged stamp retries search — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
-  - [ ] Test: matched items never consult cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
+- [x] [sprint:hash-skip] Add 24h failed-search cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
+  - [x] Test: fresh failed stamp skips search; aged stamp retries search — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
+  - [x] Test: matched items never consult cooldown — see [PLAN-hash-skip-failed-search-cooldown.md](.project_documents/PLAN-hash-skip-failed-search-cooldown.md).
 - [ ] [sprint:hash-skip] Add `full=true` to scan + import — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
   - [ ] Test: `full=true` bypasses fast path and refreshes root row — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).
   - [ ] Test: `full=true` import bypasses cooldown — see [PLAN-hash-skip-full-override.md](.project_documents/PLAN-hash-skip-full-override.md).

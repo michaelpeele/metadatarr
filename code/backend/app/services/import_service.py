@@ -9,7 +9,7 @@ import asyncio
 import json
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -19,13 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1 import metadata as metadata_api
 from app.api.v1 import sources as sources_api
 from app.core.database import async_session_maker
-from app.models import RegisteredSource, Setting
+from app.models import RegisteredSource, ScanFingerprint, Setting
 from app.services.metadata import CacheService
 from app.services.providers import PROVIDER_ORDER, load_enabled_providers
+from app.services.scan_fingerprint import get_fingerprint
 
 RUNNING_KEY = "bulk_import_running"
 STATUS_KEY = "bulk_import_status"
 MAX_CONCURRENCY = 4
+FAILED_SEARCH_RETRY_AFTER_HOURS = 24
 
 ProviderMap = Dict[str, Any]
 
@@ -181,6 +183,7 @@ async def _import_one(
     providers: ProviderMap,
     available: List[str],
     source_id: Optional[int] = None,
+    full: bool = False,
 ) -> str:
     """Cache one item. Returns 'cached' or 'skipped'."""
     if not available:
@@ -194,8 +197,35 @@ async def _import_one(
             tmdb_id = int(item.tmdb_id)
             provider = available[0]
         else:
+            if not full and source_id is not None:
+                existing = await get_fingerprint(db, source_id, item.folder_path)
+                if (
+                    existing is not None
+                    and existing.last_attempt_at is not None
+                    and datetime.utcnow() - existing.last_attempt_at
+                    < timedelta(hours=FAILED_SEARCH_RETRY_AFTER_HOURS)
+                ):
+                    return "skipped"
+
             match = await _find_confident_match(item, providers, available, db)
             if match is None:
+                if source_id is not None:
+                    existing = await get_fingerprint(db, source_id, item.folder_path)
+                    if existing is None:
+                        db.add(
+                            ScanFingerprint(
+                                source_id=source_id,
+                                folder_key=item.folder_path,
+                                fingerprint=None,
+                                entry_count=None,
+                                mapped_count=None,
+                                dir_mtime=None,
+                                last_attempt_at=datetime.utcnow(),
+                            )
+                        )
+                    else:
+                        existing.last_attempt_at = datetime.utcnow()
+                    await db.commit()
                 return "skipped"
             provider, tmdb_id, media_type = match
 
