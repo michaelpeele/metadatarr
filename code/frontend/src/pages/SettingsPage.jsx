@@ -556,8 +556,21 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
                 {bulkImport.phase && <span className="text-slate-400"> · {bulkImport.phase}</span>}
               </p>
               <p className="text-slate-400 text-xs mt-2">
-                Total: {bulkImport.total} · Cached: {bulkImport.cached} · Skipped: {bulkImport.skipped} · Failed: {bulkImport.failed}
+                Total: {bulkImport.total} · Processed: {bulkImport.processed ?? 0} · Cached: {bulkImport.cached} · Skipped: {bulkImport.skipped} · Failed: {bulkImport.failed}
               </p>
+              {bulkImport.current_item && bulkImport.running && (
+                <p className="text-slate-400 text-xs mt-1 truncate">Loading: {bulkImport.current_item}</p>
+              )}
+              {bulkImport.running && bulkImport.total > 0 && (
+                <div className="mt-2 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-500"
+                    style={{
+                      width: `${Math.min(100, Math.round(((bulkImport.processed || 0) / bulkImport.total) * 100))}%`,
+                    }}
+                  />
+                </div>
+              )}
               {bulkImport.last_error && (
                 <p className="text-red-400 text-xs mt-2">Last error: {bulkImport.last_error}</p>
               )}

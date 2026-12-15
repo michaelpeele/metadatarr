@@ -52,15 +52,38 @@ def folder_fingerprint(folder: Path) -> Optional[str]:
     ``sources.py`` scan behavior. Returns ``None`` if any entry cannot be
     stat-ed (it vanished mid-scan).
     """
+    details = folder_fingerprint_details(folder)
+    if details is None:
+        return None
+    return details[0]
+
+
+def folder_fingerprint_details(folder: Path) -> Optional[Tuple[str, int]]:
+    """Return ``(fingerprint_hex, entry_count)`` for ``folder``'s immediate entries.
+
+    One enumeration in a single place (this helper owns the hidden-entry
+    skip rule, ``name.startswith(".")``) returns both the digest and the
+    number of immediate non-hidden entries it covered, so callers never
+    re-enumerate with a second divergent rule. Returns ``None`` if the
+    folder cannot be listed or any entry cannot be stat-ed (it vanished
+    mid-scan); never raises.
+    """
     collected = []
-    for entry in folder.iterdir():
-        if entry.name.startswith("."):
-            continue
-        stat = stat_entry(entry)
-        if stat is None:
-            return None
-        collected.append(stat)
-    return fingerprint_entries(collected)
+    try:
+        iterator = folder.iterdir()
+    except OSError:
+        return None
+    try:
+        for entry in iterator:
+            if entry.name.startswith("."):
+                continue
+            stat = stat_entry(entry)
+            if stat is None:
+                return None
+            collected.append(stat)
+    except OSError:
+        return None
+    return fingerprint_entries(collected), len(collected)
 
 
 # ---------------------------------------------------------------------------
@@ -143,13 +166,27 @@ async def store_fingerprint(
     return existing
 
 
+async def manual_match_count(db, source_id) -> int:
+    """Return the live ``ManualMatch`` count for ``source_id``.
+
+    Single count query (``SELECT count(*) FROM ManualMatch WHERE
+    source_id = ?``) shared by ``mappings_intact`` and store-time callers,
+    so both compare against the same semantics.
+    """
+    result = await db.execute(
+        select(func.count())
+        .select_from(ManualMatch)
+        .where(ManualMatch.source_id == source_id)
+    )
+    return result.scalar_one()
+
+
 async def mappings_intact(db, source_id, mapped_count) -> bool:
     """Return True only when the live match count equals ``mapped_count``.
 
-    Runs one async count query (``SELECT count(*) FROM ManualMatch WHERE
-    source_id = ?``) and compares it to the stored ``mapped_count``. A
-    ``None`` stored value yields ``False`` (distrust: no trustworthy
-    baseline).
+    Compares ``mapped_count`` to ``manual_match_count(db, source_id)`` with
+    one count query. A ``None`` stored value yields ``False`` (distrust: no
+    trustworthy baseline).
 
     Part of the trust check: a stored fingerprint row may be trusted only
     when the row exists AND this guard passes AND (dir_mtime path: mtime
@@ -160,9 +197,4 @@ async def mappings_intact(db, source_id, mapped_count) -> bool:
     if mapped_count is None:
         return False
 
-    result = await db.execute(
-        select(func.count())
-        .select_from(ManualMatch)
-        .where(ManualMatch.source_id == source_id)
-    )
-    return result.scalar_one() == mapped_count
+    return await manual_match_count(db, source_id) == mapped_count

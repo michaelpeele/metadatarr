@@ -25,10 +25,12 @@ class BulkImportStatusResponse(BaseModel):
     running: bool = False
     phase: str = "idle"
     total: int = 0
+    processed: int = 0
     cached: int = 0
     unchanged: int = 0
     skipped: int = 0
     failed: int = 0
+    current_item: Optional[str] = None
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
     last_error: Optional[str] = None
@@ -38,10 +40,12 @@ class BulkImportStartResponse(BulkImportStatusResponse):
     pass
 
 
-async def _optional_tmdb_safe(request: Request) -> Any:
+async def _optional_tmdb_safe(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Any:
     """Resolve the existing optional TMDB dependency; 503 degrades to None."""
     try:
-        return await metadata_api._optional_tmdb(request)
+        return await metadata_api._optional_tmdb(request, db)
     except HTTPException as exc:
         if exc.status_code == 503:
             return None

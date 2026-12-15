@@ -158,6 +158,7 @@ and `TS_SERVE_CONFIG`) are listed there alongside all backend `Settings` names.
 - `DATABASE_URL` — defaults to `sqlite+aiosqlite:////data/metadatarr.db`
 - `IMAGE_CACHE_DIR` — defaults to `/data/image_cache`
 - `PLEX_TOKEN_ENCRYPTION_KEY` / `PROVIDER_KEY_ENCRYPTION_KEY` — Fernet keys for encrypted secrets
+- `MEDIA_ROOT` — host media library bind-mounted read-only at `/media` (default: `/mnt/data`); a source's `base_path` is a container path such as `/media/movies`
 - `TVDB_API_KEY`, `TVDB_PIN`, `OMDB_API_KEY`, `ANILIST_API_KEY` — env fallbacks for provider credentials (TMDB uses `INITIAL_API_KEY`)
 - `CORS_ALLOWED_ORIGINS` — explicit comma-separated allow-list, no wildcard
 - `CACHE_REFRESH_*`, `REQUEST_LOG_*`, `RATE_LIMIT_*` — see the template for all supported names and defaults

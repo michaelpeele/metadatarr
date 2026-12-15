@@ -118,6 +118,10 @@ export const updateSource = (id, data) => apiFetch(`/sources/${id}`, {
   body: JSON.stringify(data),
 })
 export const deleteSource = (id) => apiFetch(`/sources/${id}`, { method: 'DELETE' })
+export const getSourceFolders = (id, path = '') => {
+  const query = path ? `?${new URLSearchParams({ path })}` : ''
+  return apiFetch(`/sources/${id}/folders${query}`)
+}
 
 // Match endpoints
 export const searchMatches = (query, mediaType, year, provider) => {

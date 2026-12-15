@@ -3,7 +3,7 @@ import { Film, Tv, RefreshCw, CheckCircle, Filter } from 'lucide-react'
 import PosterGrid from '../components/PosterGrid'
 import { listSources, listMatches } from '../api'
 
-function MatchesPage() {
+function MatchesPage({ importTick = 0 }) {
   const [sources, setSources] = useState([])
   const [selectedSource, setSelectedSource] = useState(null)
   const [mediaType, setMediaType] = useState('movie')
@@ -202,6 +202,7 @@ function MatchesPage() {
         sourceId={selectedSource}
         mediaType={mediaType}
         filter={filter}
+        importTick={importTick}
         key={`${selectedSource}-${mediaType}-${filter}`}
       />
     </div>

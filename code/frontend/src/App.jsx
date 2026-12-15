@@ -5,6 +5,7 @@ import MatchesPage from './pages/MatchesPage'
 import SourcesPage from './pages/SourcesPage'
 import ApiKeySetup from './components/ApiKeySetup'
 import LoginPage from './components/LoginPage'
+import ImportBanner from './components/ImportBanner'
 import {
   getApiKey,
   setApiKey,
@@ -32,6 +33,7 @@ function App() {
   const [apiRequired, setApiRequired] = useState(true)
   const [loginRequired, setLoginRequired] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
+  const [importTick, setImportTick] = useState(0)
 
   useEffect(() => {
     let mounted = true
@@ -226,8 +228,10 @@ function App() {
         </div>
       </header>
 
+      <ImportBanner onProgress={() => setImportTick((n) => n + 1)} />
+
       <main className="app-main max-w-7xl mx-auto px-4">
-        {currentPage === 'matches' && <MatchesPage />}
+        {currentPage === 'matches' && <MatchesPage importTick={importTick} />}
         {currentPage === 'sources' && <SourcesPage />}
         {currentPage === 'settings' && <SettingsPage onApiKeyCleared={() => setHasApiKey(false)} authDisabled={!apiRequired} />}
       </main>

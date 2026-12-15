@@ -150,7 +150,7 @@ describe('settings page', () => {
       ),
     ).toBe(true)
 
-    expect(await screen.findByText(/Total: 4 · Cached: 2 · Skipped: 1 · Failed: 1/, {}, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText(/Total: 4 · Processed: 0 · Cached: 2 · Skipped: 1 · Failed: 1/, {}, { timeout: 4000 })).toBeTruthy()
     expect(await screen.findByText(/Last error: detail failed/, {}, { timeout: 4000 })).toBeTruthy()
     expect(await screen.findByText('completed', {}, { timeout: 6000 })).toBeTruthy()
     await waitFor(() => expect(startButton.disabled).toBe(false))

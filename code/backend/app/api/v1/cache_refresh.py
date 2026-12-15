@@ -38,9 +38,11 @@ class CacheRefreshStartResponse(CacheRefreshStatusResponse):
     pass
 
 
-async def _optional_tmdb_safe(request: Request) -> Any:
+async def _optional_tmdb_safe(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Any:
     try:
-        return await metadata_api._optional_tmdb(request)
+        return await metadata_api._optional_tmdb(request, db)
     except HTTPException as exc:
         if exc.status_code == 503:
             return None

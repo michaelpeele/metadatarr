@@ -1,4 +1,5 @@
 import uuid
+from urllib.parse import parse_qsl
 
 import httpx
 import pytest
@@ -10,7 +11,7 @@ from app.models import Setting
 from app.services.plex import (
     CLIENT_IDENTIFIER_KEY,
     PLEX_PIN_CHECK_URL,
-    PLEX_PIN_URL,
+    PLEX_PIN_CREATE_URL,
     PLEX_PRODUCT_NAME,
     PLEX_RESOURCES_URL,
     PLEX_TOKEN_KEY,
@@ -331,13 +332,17 @@ def test_plex_oauth_start_returns_auth_url_and_pin_id_only(
     body = response.json()
     assert set(body.keys()) == {"auth_url", "pin_id"}
     assert body["pin_id"] == "12345"
-    assert "ABCD" in body["auth_url"]
-    assert body["auth_url"].startswith("https://app.plex.tv/auth")
-    assert identity.client_identifier not in response.text
-    assert "client_identifier" not in response.text
-    assert "clientID" not in response.text
+    auth_url = body["auth_url"]
+    assert auth_url.startswith("https://app.plex.tv/auth#?")
+    params = dict(parse_qsl(auth_url.split("#?", 1)[1]))
+    assert params["code"] == "ABCD"
+    assert params["clientID"] == identity.client_identifier
+    assert params["context[device][product]"] == identity.product_name
+    assert "authToken" not in response.text
+    assert "plex_auth_token" not in response.text
     assert len(calls) == 1
-    assert calls[0]["url"] == PLEX_PIN_URL
+    assert calls[0]["url"] == PLEX_PIN_CREATE_URL
+    assert calls[0]["url"].endswith("?strong=true")
 
 
 def test_plex_oauth_start_sends_required_headers(client, auth_headers, run_db, monkeypatch):

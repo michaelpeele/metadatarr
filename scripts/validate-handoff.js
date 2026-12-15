@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { isMetaPromptHandoff } = require('../src/engine.js')
+const { isMetaPromptHandoff, checkHandoffPaths } = require('../src/engine.js')
 
 const target = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.looparr', 'next_prompt.txt')
 const resolved = path.resolve(target)
@@ -21,6 +21,13 @@ try {
 const result = isMetaPromptHandoff(text)
 if (result.poisoned) {
   console.error(`Rejected handoff in ${resolved}: ${result.reason}`)
+  process.exit(1)
+}
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const pathResult = checkHandoffPaths(text, projectRoot)
+if (pathResult.poisoned) {
+  console.error(`Rejected handoff in ${resolved}: ${pathResult.reason}`)
   process.exit(1)
 }
 

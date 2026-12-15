@@ -148,6 +148,61 @@ def test_provider_factories_receive_decrypted_stored_keys(run_db, monkeypatch):
     assert captured["anilist"] == anilist_key
 
 
+def test_tmdb_factories_receive_decrypted_stored_key(run_db, monkeypatch):
+    captured = {}
+
+    class CaptureTMDB:
+        def __init__(self, api_key):
+            captured.setdefault("keys", []).append(api_key)
+
+    tmdb_key = "stored-tmdb-abcdefgh"
+    _seed_setting(run_db, "tmdb_api_key", encrypt_provider_key(tmdb_key))
+    monkeypatch.setattr(settings, "TMDB_API_KEY", None)
+    monkeypatch.setattr(metadata_api, "TMDBProvider", CaptureTMDB)
+    monkeypatch.setattr(matches_api, "TMDBProvider", CaptureTMDB)
+
+    async def build_in_metadata(db):
+        await metadata_api.get_tmdb_provider(db)
+
+    async def build_in_matches(db):
+        await matches_api.get_tmdb_provider(db)
+
+    run_db(build_in_metadata)
+    run_db(build_in_matches)
+    assert captured["keys"] == [tmdb_key, tmdb_key]
+
+
+def test_tmdb_env_key_used_when_no_stored_key(run_db, monkeypatch):
+    captured = {}
+
+    class CaptureTMDB:
+        def __init__(self, api_key):
+            captured["api_key"] = api_key
+
+    monkeypatch.setattr(settings, "TMDB_API_KEY", "env-tmdb-abcdefgh")
+    monkeypatch.setattr(metadata_api, "TMDBProvider", CaptureTMDB)
+
+    async def build(db):
+        await metadata_api.get_tmdb_provider(db)
+
+    run_db(build)
+    assert captured["api_key"] == "env-tmdb-abcdefgh"
+
+
+def test_tmdb_missing_key_is_503(run_db, monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(settings, "TMDB_API_KEY", None)
+
+    async def build(db):
+        await metadata_api.get_tmdb_provider(db)
+
+    with pytest.raises(HTTPException) as excinfo:
+        run_db(build)
+    assert excinfo.value.status_code == 503
+    assert excinfo.value.detail == "TMDB API key not configured"
+
+
 def test_env_keys_win_over_encrypted_stored_keys(run_db, monkeypatch):
     captured = {}
 

@@ -17,10 +17,14 @@ class TMDBProvider(BaseProvider):
         await self.client.aclose()
     
     def _headers(self) -> Dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.api_key}",
-            "accept": "application/json"
-        }
+        return {"accept": "application/json"}
+
+    def _params(self, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        # Settings store the TMDB v3 API key, which TMDB only accepts as the
+        # ``api_key`` query parameter; a Bearer header needs a v4 read token.
+        merged = dict(params or {})
+        merged["api_key"] = self.api_key
+        return merged
     
     async def search(self, query: str, media_type: str, year: Optional[int] = None) -> List[Dict[str, Any]]:
         """Search TMDB for movies or TV shows."""
@@ -35,7 +39,7 @@ class TMDBProvider(BaseProvider):
         response = await self.client.get(
             f"{TMDB_BASE_URL}{endpoint}",
             headers=self._headers(),
-            params=params
+            params=self._params(params)
         )
         response.raise_for_status()
         data = response.json()
@@ -52,7 +56,7 @@ class TMDBProvider(BaseProvider):
         response = await self.client.get(
             f"{TMDB_BASE_URL}{endpoint}",
             headers=self._headers(),
-            params=params
+            params=self._params(params)
         )
         response.raise_for_status()
         return response.json()
@@ -65,7 +69,19 @@ class TMDBProvider(BaseProvider):
         response = await self.client.get(
             f"{TMDB_BASE_URL}{endpoint}",
             headers=self._headers(),
-            params=params
+            params=self._params(params)
+        )
+        response.raise_for_status()
+        return response.json()
+    
+    async def get_season(self, tmdb_id: int, season_number: int) -> Dict[str, Any]:
+        """Get one season payload for a TV show."""
+        endpoint = f"/tv/{tmdb_id}/season/{season_number}"
+        
+        response = await self.client.get(
+            f"{TMDB_BASE_URL}{endpoint}",
+            headers=self._headers(),
+            params=self._params()
         )
         response.raise_for_status()
         return response.json()

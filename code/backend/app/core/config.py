@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # Provider API keys stored in the Setting table
     PROVIDER_KEY_ENCRYPTION_KEY: Optional[str] = None
 
+    # TMDB
+    TMDB_API_KEY: Optional[str] = None
+
     # TVDB
     TVDB_API_KEY: Optional[str] = None
     TVDB_PIN: Optional[str] = None

@@ -172,6 +172,7 @@ AUTH=(-H "Authorization: Bearer $API_KEY")
 | `PATCH` | `/sources/{id}` | Body: any of `name`, `base_path`, `host_path`, `is_active` |
 | `DELETE` | `/sources/{id}` | 204; also removes its matches |
 | `GET` | `/sources/{id}/items` | `media_type=movie\|tv\|all`, `filter=all\|matched\|unmatched` |
+| `GET` | `/sources/{id}/folders` | Folder tree: optional `path` relative to `base_path`; returns immediate subfolders |
 | `GET` | `/metadata/search` | `q`, `media_type=movie\|tv`, optional `year`, `page`, `provider=tmdb\|tvdb\|omdb\|anilist\|all` |
 | `GET` | `/metadata/{tmdb_id}` | `media_type=movie\|tv`, optional `source_id`, `provider=tmdb\|tvdb\|omdb\|anilist` |
 | `GET` | `/metadata/{tmdb_id}/images` | `media_type=movie\|tv`, optional `provider` |
@@ -218,9 +219,15 @@ curl -sS -X DELETE "${API_BASE}/auth/keys" "${AUTH[@]}"
 ### Sources
 
 `source_type` must be one of `curatarr`, `splitarr`, `manual`, or `plex`.
-`base_path` is the path the backend scans; `host_path` is optional metadata
-for the operator. `local_folder_path` values used by matches must be relative
-to `base_path`.
+In the UI, choosing `Plex` in **Add Source** uses the same Plex sign-in as
+**Settings → Plex**: link the account, pick the server, and set the media path,
+so no API URL or Plex token is pasted by hand.
+`base_path` is the path the backend scans, so it must exist **inside** the
+container: compose bind-mounts the host library from `MEDIA_ROOT`
+(default `/mnt/data`) read-only at `/media`, making `/media/movies` and
+`/media/tvshows` the usual values. `host_path` is optional metadata for the
+operator and is never used for scanning. `local_folder_path` values used by
+matches must be relative to `base_path`.
 
 ```bash
 curl -sS -X POST "${API_BASE}/sources" "${AUTH[@]}" \

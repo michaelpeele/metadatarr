@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, Field, field_validator
 from typing import Annotated, List, Optional
 from datetime import datetime
+from pathlib import PurePosixPath
 from pathlib import Path as FilePath
 import re
 import os
@@ -16,7 +17,9 @@ from app.core.validation import (
     MAX_ID,
     ensure_non_blank,
 )
-from app.models import RegisteredSource, ManualMatch
+from app.models import RegisteredSource, ManualMatch, CachedMetadata
+from app.services.metadata import TMDB_IMAGE_BASE_URL
+import json
 from app.services.scan_fingerprint import (
     fingerprint_entries,
     get_fingerprint,
@@ -106,6 +109,17 @@ class SourceItemsResponse(BaseModel):
 class SourceDetailResponse(SourceResponse):
     match_count: int = 0
 
+
+class SourceFolderEntry(BaseModel):
+    name: str
+    path: str  # relative to the source base_path
+
+
+class SourceFoldersResponse(BaseModel):
+    source_id: int
+    path: str
+    folders: List[SourceFolderEntry]
+
 @router.post("", response_model=SourceResponse, status_code=status.HTTP_201_CREATED)
 async def register_source(
     source: SourceCreate,
@@ -187,12 +201,28 @@ async def update_source(
 
 
 def _parse_year_from_name(name: str) -> Optional[int]:
-    """Try to extract a 4-digit year from a folder name."""
-    match = re.search(r'[(\.\s]((?:19|20)\d{2})[)\.\s]', name)
+    """Try to extract a 4-digit year from a folder name.
+
+    A canonical ``(Year)`` suffix wins over an earlier year-like token in
+    the title itself (``Blade Runner 2049 (2017)`` → 2017). A bare year is
+    the title, not a year (``1883``, ``1923`` → None).
+    """
+    text = (name or "").strip()
+    if not text or re.fullmatch(r"(?:18|19|20)\d{2}", text):
+        return None
+    match = re.search(r"\((\d{4})\)\s*$", text)
+    if match and text[: match.start()].strip(" .[]()"):
+        year = int(match.group(1))
+        return year if 1900 <= year <= 2099 else None
+    # Trailing year like "Movie Name 2023" (but not the whole name).
+    match = re.search(r"\b((?:19|20)\d{2})\b$", text)
+    if match and text[: match.start()].strip(" .[]()"):
+        return int(match.group(1))
+    # Scene/dot names: "Movie.1999.1080p…"
+    match = re.search(r"\.((?:19|20)\d{2})[\.\s]", text)
     if match:
         return int(match.group(1))
-    # Also try trailing year like "Movie Name 2023"
-    match = re.search(r'\b((?:19|20)\d{2})\b$', name)
+    match = re.search(r"[(\.\s]((?:19|20)\d{2})[)\.\s]", text)
     if match:
         return int(match.group(1))
     return None
@@ -347,6 +377,47 @@ async def scan_source_items(
             folder_key = m.local_folder_path.rstrip('/').split('/')[-1]
             match_by_folder[folder_key] = m
     
+        # Poster lookup: batched by distinct tmdb_id (media_type filter in
+        # Python) so large libraries stay under SQLite expression limits.
+        poster_by_key = {}
+        matched_ids = {m.tmdb_id for m in matches if m.tmdb_id}
+        wanted_keys = {
+            (m.media_type, m.tmdb_id) for m in matches if m.tmdb_id
+        }
+        if matched_ids:
+            poster_result = await db.execute(
+                select(CachedMetadata).where(
+                    CachedMetadata.tmdb_id.in_(matched_ids)
+                )
+            )
+            for cached in poster_result.scalars().all():
+                if (cached.media_type, cached.tmdb_id) not in wanted_keys:
+                    continue
+                try:
+                    payload = json.loads(cached.raw_json)
+                except (TypeError, ValueError):
+                    continue
+                raw_poster = payload.get("poster_path")
+                if not raw_poster:
+                    continue
+                if cached.provider == "tmdb":
+                    if raw_poster.startswith(("http://", "https://")):
+                        url = raw_poster
+                    else:
+                        url = f"{TMDB_IMAGE_BASE_URL}/w500{raw_poster}"
+                else:
+                    url = raw_poster
+                poster_by_key[(cached.media_type, cached.tmdb_id, cached.provider)] = url
+
+        def _poster_for(match) -> Optional[str]:
+            # ManualMatch has no provider column; cached rows are keyed by
+            # provider, so prefer tmdb then any other provider for the id.
+            for provider in ("tmdb", "tvdb", "omdb", "anilist"):
+                url = poster_by_key.get((match.media_type, match.tmdb_id, provider))
+                if url:
+                    return url
+            return None
+
         # Cross-reference disk items with matches
         for item in disk_items:
             if item.id in match_by_folder:
@@ -355,6 +426,7 @@ async def scan_source_items(
                 item.match_id = m.id
                 item.tmdb_id = m.tmdb_id
                 item.media_type = m.media_type
+                item.poster_path = _poster_for(m)
                 # Remove the matched entry from lookup so we can add unmatched DB-only entries
                 del match_by_folder[item.id]
     
@@ -369,6 +441,7 @@ async def scan_source_items(
                 match_id=m.id,
                 tmdb_id=m.tmdb_id,
                 media_type=m.media_type,
+                poster_path=_poster_for(m),
             ))
     
         # Apply media_type filter
@@ -425,6 +498,58 @@ async def list_source_items(
     """Scan a source's filesystem and return media items with match status."""
     return await scan_source_items(
         source_id, media_type=media_type, filter=filter, db=db, full=full
+    )
+
+
+@router.get("/{source_id}/folders", response_model=SourceFoldersResponse)
+async def list_source_folders(
+    source_id: Annotated[int, Path(ge=1, le=MAX_ID)],
+    path: str = Query("", max_length=MAX_FOLDER_PATH_LENGTH),
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key)
+):
+    """List a source folder's immediate subfolders for the folder tree view.
+
+    ``path`` is relative to the source ``base_path`` and must stay inside it.
+    Hidden entries and files are skipped, matching the item scan rules.
+    """
+    result = await db.execute(
+        select(RegisteredSource).where(RegisteredSource.id == source_id)
+    )
+    source = result.scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+
+    relative = PurePosixPath(path.strip()) if path.strip() else PurePosixPath()
+    if relative.is_absolute() or ".." in relative.parts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Folder path must stay inside the source root"
+        )
+
+    target = FilePath(source.base_path)
+    for part in relative.parts:
+        target = target / part
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    try:
+        entries = sorted(os.listdir(str(target)), key=str.casefold)
+    except (PermissionError, FileNotFoundError):
+        entries = []
+
+    folders: List[SourceFolderEntry] = []
+    for entry in entries:
+        if entry.startswith("."):
+            continue
+        if not (target / entry).is_dir():
+            continue
+        folders.append(SourceFolderEntry(name=entry, path=str(relative / entry)))
+
+    return SourceFoldersResponse(
+        source_id=source_id,
+        path="" if not relative.parts else str(relative),
+        folders=folders,
     )
 
 

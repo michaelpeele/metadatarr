@@ -24,3 +24,6 @@ class BaseProvider(abc.ABC):
     @abc.abstractmethod
     async def close(self) -> None:
         """Release the provider's HTTP resources."""
+
+    async def get_season(self, tmdb_id: int, season_number: int) -> Optional[Dict[str, Any]]:
+        return None

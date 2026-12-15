@@ -2,7 +2,7 @@
 
 ## Production verification gate (read first)
 
-Production has shipped stale assets before. A source-changing task is not complete until all checks pass: build `cd code/frontend && npm run build`; promote via documented injector, never raw `docker compose`; confirm container `metadatarr` healthy; confirm served HTML/CSS/JS/`favicon.svg` match `code/frontend/dist`; confirm `/api/v1/auth/keys/status` through nginx; only then tick `[x]` and write handoff.
+Production has shipped stale assets before. A source-changing task is not complete until all checks pass: Build from current source: `cd code/frontend && npm run build`; promote via documented injector, never raw `docker compose`; confirm container `metadatarr` healthy; Confirm served HTML, CSS, JS, and `favicon.svg` match local `code/frontend/dist`; Confirm `/api/v1/auth/keys/status` responds through nginx; Only then mark the task `[x]` and write handoff.
 
 Standing workflow: [PROMPT-sandbox-first.md](.project_documents/PROMPT-sandbox-first.md). Standing tests: [PROMPT-develop-tests.md](.project_documents/PROMPT-develop-tests.md). Design decisions: [DESIGN.md](.project_documents/DESIGN.md) wins on conflict.
 
@@ -53,10 +53,10 @@ Server-side contract work only. Consumer-side provider tasks live in the Splitar
 
 - [x] [sprint:metadatarr-integration] Require API key on `GET /v1/metadata/search` — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
   - [x] Test: search without key/session returns 401, with key returns 200 — see [PLAN-metadatarr-integration-search-auth.md](.project_documents/PLAN-metadatarr-integration-search-auth.md).
-- [ ] [sprint:metadatarr-integration] Add `get_season` to TMDB provider — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
-- [ ] [sprint:metadatarr-integration] Add `seasons=` episode lists to TV details with cache refill — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
-  - [ ] Test: stale cache without season data refills once, repeat call hits cache — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
-- [ ] [sprint:metadatarr-integration] Derive absolute `poster_url`/`backdrop_url` in details responses — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
+- [x] [sprint:metadatarr-integration] Add `get_season` to TMDB provider — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
+- [x] [sprint:metadatarr-integration] Add `seasons=` episode lists to TV details with cache refill — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
+  - [x] Test: stale cache without season data refills once, repeat call hits cache — see [PLAN-metadatarr-integration-season-episodes.md](.project_documents/PLAN-metadatarr-integration-season-episodes.md).
+- [x] [sprint:metadatarr-integration] Derive absolute `poster_url`/`backdrop_url` in details responses — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
   - [x] Test: URLs derived on cache hit, `raw_json` unchanged — see [PLAN-metadatarr-integration-poster-url.md](.project_documents/PLAN-metadatarr-integration-poster-url.md).
 - [x] [sprint:metadatarr-integration] (validation: Backend) Contract tests + sandbox smoke — see [PLAN-metadatarr-integration-tests.md](.project_documents/PLAN-metadatarr-integration-tests.md).
 

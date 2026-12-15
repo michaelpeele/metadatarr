@@ -86,13 +86,20 @@ class MetadataResponse(BaseModel):
 class MatchRequest(BaseModel):
     tmdb_id: int
 
-async def get_tmdb_provider() -> TMDBProvider:
-    """Get TMDB provider with API key from settings."""
-    # This would ideally fetch from settings table
-    tmdb_api_key = settings.INITIAL_API_KEY  # Placeholder - should come from settings
-    if not tmdb_api_key:
+async def get_tmdb_provider(db: AsyncSession = Depends(get_db)) -> TMDBProvider:
+    """Get TMDB provider, preferring the stored key and falling back to env."""
+    api_key = None
+    result = await db.execute(
+        select(Setting).where(Setting.key == "tmdb_api_key")
+    )
+    setting = result.scalar_one_or_none()
+    if setting and setting.value:
+        api_key = decrypt_provider_key(setting.value)
+    if not api_key:
+        api_key = settings.TMDB_API_KEY
+    if not api_key:
         raise HTTPException(status_code=503, detail="TMDB API key not configured")
-    return build_provider("tmdb", tmdb_api_key, provider_cls=TMDBProvider)
+    return build_provider("tmdb", api_key, provider_cls=TMDBProvider)
 
 async def get_tvdb_provider(db: AsyncSession = Depends(get_db)) -> TVDBProvider:
     """Get TVDB provider, preferring env config and falling back to the stored key."""
@@ -137,13 +144,15 @@ async def get_anilist_provider(db: AsyncSession = Depends(get_db)) -> AniListPro
 async def get_cache_service(db: AsyncSession = Depends(get_db)) -> CacheService:
     return CacheService(db)
 
-async def _optional_tmdb(request: Request) -> Optional[TMDBProvider]:
+async def _optional_tmdb(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> Optional[TMDBProvider]:
     """Resolve the stubbed or real TMDB provider without failing the other provider."""
     override = request.app.dependency_overrides.get(get_tmdb_provider)
     if override is not None:
         return await override()
     try:
-        return await get_tmdb_provider()
+        return await get_tmdb_provider(db)
     except HTTPException as exc:
         if exc.status_code == 503 and exc.detail == "TMDB API key not configured":
             return None

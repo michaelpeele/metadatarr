@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.api.v1 import metadata as metadata_api
 from app.api.v1 import sources as sources_api
-from app.models import CachedMetadata, ScanFingerprint, Setting
+from app.models import CachedMetadata, ManualMatch, ScanFingerprint, Setting
 from app.services import import_service
 
 
@@ -174,8 +174,50 @@ def test_bulk_import_skips_fresh_cache_and_skips_everything_on_second_run(
     status = client.get("/v1/import/status", headers=auth_headers).json()
     assert status["total"] == 2
     assert status["cached"] == 0
-    assert status["skipped"] == 2
+    # Run 1 auto-matched Beta, so run 2 hits fingerprint trust for both.
+    assert status["unchanged"] == 2
+    assert status["skipped"] == 0
     assert stub_tmdb.detail_calls == [(101, "movie")]
+
+
+def test_bulk_import_auto_matches_confident_unmatched_items(
+    client, auth_headers, run_db, set_enabled_providers, source_factory,
+    stub_tmdb, tmp_path,
+):
+    set_enabled_providers(["tmdb"])
+    (tmp_path / "Beta 2021").mkdir()
+    source = source_factory(name="Auto Match Source", base_path=str(tmp_path))
+    stub_tmdb.search_results = [
+        {"id": 102, "title": "Beta", "release_date": "2021-01-01"}
+    ]
+    _install_details(stub_tmdb, {102: {"title": "Beta", "poster_path": "/beta.jpg"}})
+
+    started = client.post("/v1/import/start", headers=auth_headers)
+    assert started.status_code == 202
+    status = client.get("/v1/import/status", headers=auth_headers).json()
+    assert status["cached"] == 1
+    assert status["processed"] == 1
+
+    async def read_matches(db):
+        rows = (
+            await db.execute(select(ManualMatch).order_by(ManualMatch.tmdb_id))
+        ).scalars().all()
+        return [
+            (r.source_id, r.media_type, r.local_folder_path, r.tmdb_id, r.matched_by)
+            for r in rows
+        ]
+
+    assert run_db(read_matches) == [
+        (source["id"], "movie", "Beta 2021", 102, "bulk_import")
+    ]
+
+    items = client.get(
+        f"/v1/sources/{source['id']}/items",
+        headers=auth_headers,
+        params={"media_type": "movie", "filter": "matched"},
+    ).json()
+    assert items["matched_count"] == 1
+    assert items["items"][0]["poster_path"] == "https://image.tmdb.org/t/p/w500/beta.jpg"
 
 
 def test_bulk_import_conflict_while_running_then_flag_clears(
@@ -281,8 +323,11 @@ def test_bulk_import_continues_after_item_failure_and_allows_later_run(
     second = client.post("/v1/import/start", headers=auth_headers)
     assert second.status_code == 202
     status = client.get("/v1/import/status", headers=auth_headers).json()
+    # Alpha trusted-unchanged; Beta failed in run 1 (no row stored) so it is
+    # reprocessed and now cached.
+    assert status["unchanged"] == 1
     assert status["cached"] == 1
-    assert status["skipped"] == 1
+    assert status["skipped"] == 0
     assert status["failed"] == 0
     assert [row[1] for row in _cached_rows(run_db)] == [101, 102]
 
@@ -393,8 +438,10 @@ def test_bulk_import_threads_source_id_into_import_one(
 
     captured = []
 
-    async def fake_import_one(item, providers, available, source_id=None, full=False):
-        captured.append((source_id, item.folder_path))
+    async def fake_import_one(
+        item, providers, available, source_id=None, full=False, source_base_path=None
+    ):
+        captured.append((source_id, item.folder_path, source_base_path))
         return "skipped"
 
     monkeypatch.setattr(import_service, "_import_one", fake_import_one)
@@ -403,7 +450,10 @@ def test_bulk_import_threads_source_id_into_import_one(
     assert started.status_code == 202
 
     assert sorted(captured) == sorted(
-        [(source["id"], "Alpha (2020)"), (source["id"], "Beta 2021")]
+        [
+            (source["id"], "Alpha (2020)", str(tmp_path)),
+            (source["id"], "Beta 2021", str(tmp_path)),
+        ]
     )
 
 
@@ -655,5 +705,11 @@ def test_bulk_import_matched_item_ignores_fresh_failed_stamp(
 
     stamp = _read_fingerprint(run_db, source["id"], "Alpha (2020)")
     assert stamp is not None
-    assert stamp["fingerprint"] is None
+    # Successful import stores a per-item fingerprint (dir_mtime=None) and
+    # preserves the pre-existing cooldown stamp.
+    assert stamp["fingerprint"] is not None
+    assert stamp["entry_count"] == 0
+    assert stamp["mapped_count"] == 1
+    assert stamp["dir_mtime"] is None
     assert stamp["last_attempt_at"] is not None
+    assert stamp["last_attempt_at"] > datetime.utcnow() - timedelta(hours=1)

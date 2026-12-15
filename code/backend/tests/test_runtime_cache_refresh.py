@@ -118,7 +118,9 @@ def test_access_counting_tracks_detail_and_cached_images_only(
     # Search and image-proxy reads are explicitly not counted.
     stub_tmdb.search_results = []
     assert client.get(
-        "/v1/metadata/search", params={"q": "Movie", "media_type": "movie"}
+        "/v1/metadata/search",
+        params={"q": "Movie", "media_type": "movie"},
+        headers=auth_headers,
     ).status_code == 200
 
     (image_cache_dir / "refresh-poster.jpg").write_bytes(b"bytes")

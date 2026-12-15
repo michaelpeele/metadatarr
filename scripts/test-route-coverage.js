@@ -23,6 +23,7 @@ const routerInit = read(`${backendDir}__init__.py`)
 const HELPERS = [
   'createApiKey', 'getKeyStatus', 'revokeApiKey', 'rotateApiKey', 'validateKey',
   'listSources', 'getSource', 'createSource', 'updateSource', 'deleteSource',
+  'getSourceFolders',
   'searchMatches', 'listMatches', 'getSourceItems', 'createMatch', 'deleteMatch',
   'unmatchByFolder', 'getSettings', 'updateSettings', 'cleanupCache',
   'startBulkImport', 'getBulkImportStatus',
@@ -149,6 +150,11 @@ const callExpectations = [
     body: { model: 'SourceUpdate', fields: ['name', 'base_path', 'host_path', 'is_active'] },
   },
   { helper: 'deleteSource', args: [12], method: 'DELETE', path: '/sources/12', file: 'sources', decorator: '/{source_id}', query: [], body: null },
+  {
+    helper: 'getSourceFolders', args: [12, 'TV/Season 1'],
+    method: 'GET', path: '/sources/12/folders', file: 'sources', decorator: '/{source_id}/folders',
+    query: ['path'], body: null,
+  },
   {
     helper: 'searchMatches', args: ['matrix', 'movie', 1999],
     method: 'GET', path: '/matches/search', file: 'matches', decorator: '/search',

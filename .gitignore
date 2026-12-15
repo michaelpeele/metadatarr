@@ -15,3 +15,4 @@ code/backend/data/
 screenshots/
 .looparr/
 code/tailscale-data/
+.project_documents/PLAN-*.md

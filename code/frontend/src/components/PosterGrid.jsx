@@ -3,7 +3,7 @@ import { Film, Tv, Search, X, Link2, Unlink } from 'lucide-react'
 import MatchModal from './MatchModal'
 import { getSourceItems, deleteMatch, unmatchByFolder } from '../api'
 
-function PosterGrid({ sourceId, mediaType, filter }) {
+function PosterGrid({ sourceId, mediaType, filter, importTick = 0 }) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -13,12 +13,8 @@ function PosterGrid({ sourceId, mediaType, filter }) {
   const [unmatchError, setUnmatchError] = useState(null)
   const [stats, setStats] = useState({ total: 0, matched: 0, unmatched: 0 })
 
-  useEffect(() => {
-    loadItems()
-  }, [sourceId, mediaType, filter])
-
-  const loadItems = async () => {
-    setLoading(true)
+  const loadItems = async (silent = false) => {
+    if (!silent) setLoading(true)
     setError(null)
     try {
       const data = await getSourceItems(sourceId, mediaType, filter)
@@ -32,9 +28,24 @@ function PosterGrid({ sourceId, mediaType, filter }) {
       console.error('Failed to load items:', err)
       setError(err.message || 'Failed to load items')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
+
+  useEffect(() => {
+    loadItems()
+  }, [sourceId, mediaType, filter])
+
+  // Silent refresh while a bulk import caches new posters.
+  const firstTick = React.useRef(true)
+  useEffect(() => {
+    if (firstTick.current) {
+      firstTick.current = false
+      return
+    }
+    if (importTick > 0) loadItems(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importTick])
 
   const handleMatch = (item) => {
     setSelectedItem(item)

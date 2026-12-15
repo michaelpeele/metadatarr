@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models import ManualMatch, RegisteredSource, ScanFingerprint
+from app.models import CachedMetadata, ManualMatch, RegisteredSource, ScanFingerprint
 
 
 def test_source_crud(client, auth_headers, run_db):
@@ -200,6 +200,55 @@ def test_register_then_items_scan_and_filters(client, auth_headers, tmp_path):
     )
     assert tv.status_code == 200
     assert {item["title"] for item in tv.json()["items"]} == {"Beta 2021"}
+
+
+def test_scan_fills_poster_path_from_cached_metadata(client, auth_headers, tmp_path, run_db):
+    import json
+
+    (tmp_path / "Alpha (2020)").mkdir()
+    source = client.post(
+        "/v1/sources",
+        headers=auth_headers,
+        json={"name": "Poster Source", "source_type": "manual", "base_path": str(tmp_path)},
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+    match = client.post(
+        "/v1/matches",
+        headers=auth_headers,
+        json={
+            "source_id": source_id,
+            "media_type": "movie",
+            "local_title": "Alpha",
+            "local_year": 2020,
+            "local_folder_path": "Alpha (2020)",
+            "tmdb_id": 101,
+        },
+    )
+    assert match.status_code == 201
+
+    async def seed_cache(db):
+        db.add(
+            CachedMetadata(
+                media_type="movie",
+                tmdb_id=101,
+                provider="tmdb",
+                raw_json=json.dumps({"poster_path": "/alpha.jpg"}),
+                expires_at=datetime.utcnow() + timedelta(days=30),
+            )
+        )
+        await db.commit()
+
+    run_db(seed_cache)
+
+    response = client.get(
+        f"/v1/sources/{source_id}/items",
+        headers=auth_headers,
+        params={"media_type": "movie", "filter": "all"},
+    )
+    assert response.status_code == 200
+    alpha = next(item for item in response.json()["items"] if item["title"] == "Alpha (2020)")
+    assert alpha["poster_path"] == "https://image.tmdb.org/t/p/w500/alpha.jpg"
 
 
 def test_scan_stamps_last_scanned_at(client, auth_headers, tmp_path, run_db):

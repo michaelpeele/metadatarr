@@ -15,6 +15,9 @@ from app.models import Setting
 
 PLEX_PRODUCT_NAME = "MetaDatarr"
 PLEX_PIN_URL = "https://plex.tv/api/v2/pins"
+# `strong=true` returns a 25-character code; the default 4-character code is
+# only accepted by plex.tv/link, not by the app.plex.tv sign-in page.
+PLEX_PIN_CREATE_URL = f"{PLEX_PIN_URL}?strong=true"
 PLEX_PIN_CHECK_URL = "https://plex.tv/api/v2/pins/{pin_id}"
 PLEX_RESOURCES_URL = "https://clients.plex.tv/api/v2/resources"
 PLEX_AUTH_URL = "https://app.plex.tv/auth"
@@ -150,13 +153,21 @@ class PlexService:
         await self.db.commit()
 
     @staticmethod
-    def _build_auth_url(code: str) -> str:
-        if code:
-            return f"{PLEX_AUTH_URL}#?{urlencode({'code': code})}"
-        return PLEX_AUTH_FALLBACK_URL
+    def _build_auth_url(code: str, client_identifier: str) -> str:
+        """Build the hosted sign-in URL; without clientID Plex answers "unable to complete"."""
+        if not code:
+            return PLEX_AUTH_FALLBACK_URL
+        params = urlencode(
+            {
+                "clientID": client_identifier,
+                "code": code,
+                "context[device][product]": PLEX_PRODUCT_NAME,
+            }
+        )
+        return f"{PLEX_AUTH_URL}#?{params}"
 
     async def create_oauth_pin(self) -> PlexPin:
-        """Create a Plex classic PIN and return an auth URL and pin id."""
+        """Create a strong Plex PIN and return an auth URL and pin id."""
         identity = await self.get_client_identity()
         headers = {
             "X-Plex-Product": identity.product_name,
@@ -166,7 +177,7 @@ class PlexService:
 
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(PLEX_PIN_URL, headers=headers)
+                response = await client.post(PLEX_PIN_CREATE_URL, headers=headers)
         except httpx.TimeoutException as exc:
             raise HTTPException(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
@@ -202,7 +213,7 @@ class PlexService:
 
         return PlexPin(
             pin_id=str(pin_id),
-            auth_url=self._build_auth_url(code),
+            auth_url=self._build_auth_url(code, identity.client_identifier),
         )
 
     async def poll_oauth_pin(self, pin_id: str) -> bool:

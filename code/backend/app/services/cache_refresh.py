@@ -333,11 +333,8 @@ async def build_provider_map() -> ProviderMap:
             continue
 
         try:
-            if name == "tmdb":
-                providers[name] = await getter()
-            else:
-                async with async_session_maker() as db:
-                    providers[name] = await getter(db)
+            async with async_session_maker() as db:
+                providers[name] = await getter(db)
         except HTTPException:
             # 503 (key not configured) or any HTTP error: skip quietly.
             continue
