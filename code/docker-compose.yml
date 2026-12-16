@@ -24,6 +24,10 @@ services:
       # HTTP (80) and HTTPS (443) mapped to WEB_PORT
       - "${WEB_PORT:-5253}:80"
       - "5443:443"
+    networks:
+      arr_network:
+        aliases:
+          - metadatarr
     restart: unless-stopped
 
   metadatarr:
@@ -90,3 +94,8 @@ services:
 volumes:
   metadatarr_data:
     name: metadatarr_data
+
+# External bridge shared with Curatarr/Splitarr (create once: docker network create arr_network).
+networks:
+  arr_network:
+    external: true

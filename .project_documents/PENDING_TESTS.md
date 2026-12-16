@@ -55,11 +55,11 @@
   - Font sizes remain legible (`text-sm` announcement)
 
 ### Docker
-Moved to `sprint:release-prep`; container behavior is out of scope for `sprint:tests`.
-- [ ] Container builds successfully (multi-stage)
-- [ ] Container starts and connects to arr_network
-- [ ] No ports published to host
-- [ ] Frontend accessible via internal network
+Runtime contract: `scripts/test-docker-runtime.js` (`test:docker-runtime`, skips only when the Docker daemon is unavailable).
+- [x] Container builds successfully (multi-stage; `docker build` from `code/`) 
+- [x] Container starts and connects to arr_network (external `arr_network`, `metadatarr` alias; helper container resolves `http://metadatarr:5253`)
+- [x] No ports published to host (app container `HostConfig.PortBindings` empty and `docker port` maps nothing; only the Tailscale sidecar publishes host ports)
+- [x] Frontend accessible via internal network (helper on `arr_network` fetches `/` and `/api/health` through nginx on `5253`)
 
 ---
 
@@ -73,4 +73,4 @@ Standing rule: [PROMPT-develop-tests.md](PROMPT-develop-tests.md).
 - Root `package.json` `test` script chains every focused script.
 - `test:<concern>` scripts run one concern without the full chain.
 
-Deferred design-only checks stay in [DESIGN.md](DESIGN.md) and [ROADMAP.md](ROADMAP.md): per-type TTL and path mappings. The Docker runtime items still need a container build/run host check.
+Deferred design-only checks stay in [DESIGN.md](DESIGN.md) and [ROADMAP.md](ROADMAP.md): per-type TTL and path mappings.

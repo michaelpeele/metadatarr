@@ -44,8 +44,8 @@ code/
 ## Services
 
 ### metadatarr (main container)
-- **Ports:** 5252 (API), 5253 (UI)
-- **Network:** Shares network stack with Tailscale sidecar
+- **Ports:** 5252 (API), 5253 (UI) — internal only, no host ports published
+- **Network:** Shares the Tailscale sidecar network stack, which joins the external `arr_network` with the `metadatarr` alias for Curatarr/Splitarr (`http://metadatarr:5252`, UI `http://metadatarr:5253`)
 - **Volumes:** `/data` (database + image cache)
 - **Components:**
   - nginx (frontend server + API reverse proxy)
@@ -72,7 +72,7 @@ Only these paths are writable:
 
 nginx writes access and error logs to stdout/stderr. Its pid and temp files stay in tmpfs.
 The Tailscale sidecar and optional `doctor` profile keep their existing privileges.
-No app ports published: `5252` and `5253` stay inside the Tailscale network; only the sidecar publishes host ports.
+No app ports published: `5252` and `5253` stay inside the container network; the app is reachable internally on `arr_network` as `http://metadatarr:5252` and `http://metadatarr:5253`, and only the sidecar publishes host ports.
 
 For existing installs, migrate volume ownership before starting the hardened image:
 
@@ -90,6 +90,7 @@ docker run --rm -v metadatarr_data:/data alpine:3.20 sh -c 'chown -R 10001:10001
 
 2. **Build and start:**
    ```bash
+   docker network create arr_network 2>/dev/null || true
    docker compose up -d --build
    ```
 

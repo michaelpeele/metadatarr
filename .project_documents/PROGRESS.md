@@ -4,6 +4,15 @@
 
 ---
 
+## Session 26 — Docker runtime verification + arr_network attachment (2026-12-16)
+
+- Added external `arr_network` attachment to the Tailscale sidecar in `code/docker-compose.yml` with the `metadatarr` alias, so the app container (shared network namespace) is reachable at `http://metadatarr:5252` (API) and `http://metadatarr:5253` (UI) for Curatarr/Splitarr; updated `code/README.md`, `code/DOCKER.md`, and `scripts/test-docker-hardening.js` for the contract.
+- Added `scripts/test-docker-runtime.js` and registered `test:docker-runtime` in `package.json` (chained in `npm test`; skips only when the Docker daemon is unavailable): builds `code/` multi-stage image, starts a temporary hardened container on `arr_network` with the `metadatarr` network alias, waits for `/health`, proves `HostConfig.PortBindings` and `docker port` publish nothing, and reaches `/` plus `/api/health` from an `alpine:3.20` helper on `arr_network`; always removes the container, test volume, image, and any network it created.
+- Verification on `pi-docker`: `node scripts/test-docker-runtime.js` => `docker runtime tests passed`; `node scripts/test-docker-hardening.js` => `docker hardening contract ok`; `node scripts/test-https-config.js` => `https config contract tests passed`; `docker compose config` exit 0 with `arr_network` external and alias.
+- `.project_documents/PENDING_TESTS.md` Docker items all ticked; `ROADMAP.md` Docker items ticked.
+
+---
+
 ## Session 25 — Commit working tree, fix dependency audit, clear pending tests (2026-12-16)
 
 **Goal:** Commit and push the dirty MetaDatarr working tree (ignoring local plan docs, committing test files/AGENTS.md), clear the failing `test:dependency-audit` check, then work the pending test gaps in `.project_documents/PENDING_TESTS.md`.

@@ -168,6 +168,13 @@ assert.ok(
 );
 assert.ok(app.includes('metadatarr_data:/data'), 'named data volume changed');
 assert.ok(app.includes('network_mode: "service:tailscale"'), 'network mode changed');
+assert.ok(tailscale.includes('arr_network:'), 'tailscale missing arr_network attachment');
+assert.ok(tailscale.includes('- metadatarr'), 'tailscale missing metadatarr network alias');
+assert.match(compose, /^networks:\n  arr_network:\n    external: true$/m, 'arr_network must be external');
+assert.ok(dockerDoc.includes('arr_network'), 'DOCKER.md missing arr_network note');
+assert.ok(readme.includes('arr_network'), 'README missing arr_network note');
+assert.equal(packageJson.scripts['test:docker-runtime'], 'node scripts/test-docker-runtime.js', 'runtime script not registered');
+assert.ok(packageJson.scripts.test.includes('npm run test:docker-runtime'), 'root test chain missing docker runtime script');
 assert.ok(app.includes('["CMD", "curl", "-f", "http://127.0.0.1:5252/health"]'), 'healthcheck changed');
 assert.ok(app.includes('interval: 30s'), 'healthcheck interval changed');
 assert.ok(app.includes('timeout: 10s'), 'healthcheck timeout changed');

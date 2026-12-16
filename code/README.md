@@ -51,6 +51,7 @@ Run these commands from the repository root unless noted.
    and tag the published multiarch image first:
 
    ```bash
+   docker network create arr_network 2>/dev/null || true
    docker pull ghcr.io/michaelpeele/metadatarr:v1.0
    docker tag ghcr.io/michaelpeele/metadatarr:v1.0 metadatarr:latest
    cd code
@@ -85,10 +86,19 @@ See [Screenshots](../README.md#screenshots) for the setup and main UI pages.
   prefix stripped, so `/api/v1/sources` becomes `/v1/sources` in FastAPI.
 - Tailscale sidecar: HTTPS termination and reverse proxy to `127.0.0.1:5253`.
   The application container shares the sidecar's network namespace and has
-  no published ports of its own.
+  no published ports of its own. The shared namespace joins the external
+  `arr_network` with the `metadatarr` alias, so Curatarr/Splitarr reach the
+  API at `http://metadatarr:5252` and the UI at `http://metadatarr:5253`.
 
 `GET /health` is public and lives outside `/api/v1`; through nginx it is also
 reachable as `GET /api/health`.
+
+## Consumer network
+
+Curatarr, Splitarr, and other API consumers join the external `arr_network`
+bridge and call `http://metadatarr:5252/v1/...`; the UI is reachable internally
+at `http://metadatarr:5253`. The application container publishes no host
+ports; only the Tailscale sidecar publishes host ports.
 
 ## HTTPS setup
 

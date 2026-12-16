@@ -34,9 +34,9 @@ Core proxy/cache with UI and auth.
 - [ ] **UI descriptions audit** — all labels, field names, placeholders, and help text must explicitly identify the target system (e.g., "MetaDatarr API Key", "TMDB API Key (from themoviedb.org)"). Reference: Description Clarity Policy
 
 ### Docker
-- [ ] Multi-stage Dockerfile (Node build → Python + nginx)
-- [ ] docker-compose.yml with arr_network
-- [ ] No ports published to host (internal only)
+- [x] Multi-stage Dockerfile (Node build → Python + nginx)
+- [x] docker-compose.yml with arr_network
+- [x] No ports published to host (internal only)
 
 ---
 
