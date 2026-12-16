@@ -5,6 +5,9 @@ import {
   getSettings,
   updateSettings,
   cleanupCache,
+  getCacheStats,
+  purgeCache,
+  testProviderConnection,
   getKeyStatus,
   rotateApiKey,
   revokeApiKey,
@@ -19,6 +22,13 @@ import {
   testWebhook
 } from '../api'
 
+const formatBytes = (bytes) => {
+  if (!bytes) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 const PROVIDER_OPTIONS = [
   { value: 'tmdb', label: 'TMDB' },
   { value: 'tvdb', label: 'TVDB' },
@@ -32,6 +42,9 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [cleaningCache, setCleaningCache] = useState(false)
+  const [cacheStats, setCacheStats] = useState(null)
+  const [purgingCache, setPurgingCache] = useState(false)
+  const [testingProvider, setTestingProvider] = useState(null)
   const [generatingKey, setGeneratingKey] = useState(false)
   const [newKey, setNewKey] = useState(null)
   const [message, setMessage] = useState(null)
@@ -56,6 +69,7 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
     }
     refreshBulkImportStatus()
     loadWebhooks()
+    loadCacheStats()
   }, [authDisabled])
 
   useEffect(() => {
@@ -104,6 +118,14 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
       refreshBulkImportStatus()
     } finally {
       setBulkStarting(false)
+    }
+  }
+
+  const loadCacheStats = async () => {
+    try {
+      setCacheStats(await getCacheStats())
+    } catch (err) {
+      console.error('Failed to load cache stats:', err)
     }
   }
 
@@ -232,12 +254,49 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
         type: 'success',
         text: `Cleaned up ${result.deleted_count} expired cache entries`
       })
+      await loadCacheStats()
       setTimeout(() => setMessage(null), 5000)
     } catch (err) {
       console.error('Failed to cleanup cache:', err)
       setMessage({ type: 'error', text: 'Failed to cleanup cache' })
     } finally {
       setCleaningCache(false)
+    }
+  }
+
+  const handlePurgeCache = async () => {
+    if (!confirm('Purge all cached metadata, images, and searches?')) return
+
+    setPurgingCache(true)
+    try {
+      const result = await purgeCache()
+      setMessage({ type: 'success', text: `Purged ${result.deleted_count} cached entries` })
+      await loadCacheStats()
+      setTimeout(() => setMessage(null), 5000)
+    } catch (err) {
+      console.error('Failed to purge cache:', err)
+      setMessage({ type: 'error', text: err.message || 'Failed to purge cache' })
+    } finally {
+      setPurgingCache(false)
+    }
+  }
+
+  const handleTestProviderConnection = async (provider) => {
+    setTestingProvider(provider)
+    try {
+      await testProviderConnection(provider)
+      setMessage({
+        type: 'success',
+        text: `${provider.toUpperCase()} connection successful`,
+      })
+    } catch (err) {
+      console.error(`Failed to test ${provider}:`, err)
+      setMessage({
+        type: 'error',
+        text: err.message || `${provider.toUpperCase()} connection failed`,
+      })
+    } finally {
+      setTestingProvider(null)
     }
   }
 
@@ -459,6 +518,15 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
                       themoviedb.org/settings/api
                     </a>
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => handleTestProviderConnection('tmdb')}
+                    disabled={testingProvider === 'tmdb'}
+                    className="mt-2 flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition-colors disabled:opacity-50"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    {testingProvider === 'tmdb' ? 'Testing...' : 'Test Connection'}
+                  </button>
                 </div>
 
                 <div>
@@ -586,17 +654,64 @@ function SettingsPage({ onApiKeyCleared, authDisabled = false }) {
           </div>
 
           <p className="text-slate-400 text-sm mb-4">
-            Remove expired TMDB metadata and image cache entries to free up storage space.
+            Inspect cached entries, remove expired rows, or purge every cached metadata, image, and search entry.
           </p>
 
-          <button
-            onClick={handleCleanupCache}
-            disabled={cleaningCache}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition-colors disabled:opacity-50"
-          >
-            <Trash2 className={`w-4 h-4 ${cleaningCache ? 'animate-spin' : ''}`} />
-            {cleaningCache ? 'Cleaning...' : 'Cleanup Cache'}
-          </button>
+          {cacheStats && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Metadata entries</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.metadata_entries}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Image entries</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.image_entries}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Search entries</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.search_entries}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Expired entries</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.expired_entries}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Cache hits</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.hits}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Cache misses</p>
+                <p className="text-slate-100 text-lg font-semibold">{cacheStats.misses}</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">Hit rate</p>
+                <p className="text-slate-100 text-lg font-semibold">{Math.round((cacheStats.hit_rate || 0) * 100)}%</p>
+              </div>
+              <div className="p-3 bg-slate-900 rounded-lg">
+                <p className="text-slate-500 text-xs">DB size</p>
+                <p className="text-slate-100 text-lg font-semibold">{formatBytes(cacheStats.db_size_bytes)}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleCleanupCache}
+              disabled={cleaningCache}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className={`w-4 h-4 ${cleaningCache ? 'animate-spin' : ''}`} />
+              {cleaningCache ? 'Cleaning...' : 'Cleanup Cache'}
+            </button>
+            <button
+              onClick={handlePurgeCache}
+              disabled={purgingCache}
+              className="flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg border border-red-500/50 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className={`w-4 h-4 ${purgingCache ? 'animate-spin' : ''}`} />
+              {purgingCache ? 'Purging...' : 'Purge Cache'}
+            </button>
+          </div>
         </div>
 
         {/* Webhook Notifications */}

@@ -169,6 +169,9 @@ export const updateSettings = (data) => apiFetch('/settings', {
   body: JSON.stringify(data),
 })
 export const cleanupCache = () => apiFetch('/settings/cache/cleanup', { method: 'POST' })
+export const getCacheStats = () => apiFetch('/settings/cache/stats')
+export const purgeCache = () => apiFetch('/settings/cache/purge', { method: 'POST' })
+export const testProviderConnection = (provider) => apiFetch(`/settings/providers/${provider}/test`, { method: 'POST' })
 
 // Webhook endpoints
 export const listWebhooks = () => apiFetch('/webhooks')

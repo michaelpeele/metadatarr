@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Path
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Path, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -222,6 +222,7 @@ async def get_provider(
 
 @router.get("/search", response_model=MediaSearchResult)
 async def search_media(
+    response: Response,
     q: str = Query(..., min_length=1, max_length=MAX_SEARCH_QUERY_LENGTH, description="Search query"),
     media_type: str = Query(..., pattern="^(movie|tv)$"),
     year: Optional[int] = Query(None, ge=1900, le=2100),
@@ -261,6 +262,19 @@ async def search_media(
 
     provider_service = await get_provider(provider, tmdb, tvdb, omdb, anilist)
     label = provider.upper()
+    cache = CacheService(db)
+    cached_search = await cache.get_cached_search(provider, q, media_type, year, page)
+    if cached_search is not None:
+        response.headers["X-Cache"] = "HIT"
+        candidates = [
+            MatchCandidate(**candidate)
+            for candidate in cached_search["candidates"]
+        ]
+        return MediaSearchResult(
+            candidates=candidates,
+            total_results=cached_search["total_results"],
+            page=page
+        )
     try:
         results = await provider_service.search(q, media_type, year)
         candidates = [
@@ -281,6 +295,16 @@ async def search_media(
             )
             for r in results
         ]
+        response.headers["X-Cache"] = "MISS"
+        await cache.set_cached_search(
+            provider,
+            q,
+            media_type,
+            year,
+            page,
+            [candidate.model_dump() for candidate in candidates],
+            len(candidates),
+        )
         return MediaSearchResult(
             candidates=candidates,
             total_results=len(candidates),

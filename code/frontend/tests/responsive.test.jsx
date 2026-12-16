@@ -1,5 +1,5 @@
 import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import MatchModal from '../src/components/MatchModal'
@@ -268,5 +268,45 @@ describe('responsive layout contracts', () => {
     await waitFor(() => {
       expect(screen.getByText('Select a match from the results').className).toContain('text-sm')
     })
+  })
+})
+
+
+describe('mobile hamburger navigation contracts', () => {
+  it('opens and closes the hamburger menu and navigates from it', async () => {
+    window.innerWidth = 390
+    window.location.hash = ''
+    localStorage.setItem('metadatarr_api_key', 'test-key')
+    global.fetch.mockImplementation(async (input) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (pathname === '/api/health') {
+        return globalThis.jsonResponse({ status: 'healthy' })
+      }
+      if (pathname === '/api/v1/sources') {
+        return globalThis.jsonResponse([])
+      }
+      if (pathname === '/api/v1/matches') {
+        return globalThis.jsonResponse([])
+      }
+      return globalThis.jsonResponse({})
+    })
+
+    render(<App />)
+    const openButton = await screen.findByRole('button', { name: 'Open menu' })
+    expect(openButton.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(openButton)
+
+    const mobileNav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    expect(within(mobileNav).getByRole('button', { name: 'Matches' })).toBeTruthy()
+    expect(within(mobileNav).getByRole('button', { name: 'Sources' })).toBeTruthy()
+    expect(within(mobileNav).getByRole('button', { name: 'Settings' })).toBeTruthy()
+    expect(within(mobileNav).getAllByRole('button')).toHaveLength(3)
+
+    fireEvent.click(within(mobileNav).getByRole('button', { name: 'Sources' }))
+
+    expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).toBeNull()
+    expect(window.location.hash).toBe('#sources')
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
   })
 })

@@ -173,7 +173,7 @@ AUTH=(-H "Authorization: Bearer $API_KEY")
 | `DELETE` | `/sources/{id}` | 204; also removes its matches |
 | `GET` | `/sources/{id}/items` | `media_type=movie\|tv\|all`, `filter=all\|matched\|unmatched` |
 | `GET` | `/sources/{id}/folders` | Folder tree: optional `path` relative to `base_path`; returns immediate subfolders |
-| `GET` | `/metadata/search` | `q`, `media_type=movie\|tv`, optional `year`, `page`, `provider=tmdb\|tvdb\|omdb\|anilist\|all` |
+| `GET` | `/metadata/search` | `q`, `media_type=movie\|tv`, optional `year`, `page`, `provider=tmdb\|tvdb\|omdb\|anilist\|all`; single-provider searches return `X-Cache: HIT\|MISS` |
 | `GET` | `/metadata/{tmdb_id}` | `media_type=movie\|tv`, optional `source_id`, `provider=tmdb\|tvdb\|omdb\|anilist` |
 | `GET` | `/metadata/{tmdb_id}/images` | `media_type=movie\|tv`, optional `provider` |
 | `GET` | `/matches/search` | Same query shape as metadata search; `media_type` required |
@@ -184,6 +184,9 @@ AUTH=(-H "Authorization: Bearer $API_KEY")
 | `GET` | `/settings` | Provider keys are masked in the response |
 | `PATCH` | `/settings` | Provider keys plus cache/refresh fields |
 | `POST` | `/settings/cache/cleanup` | Returns `deleted_count` |
+| `GET` | `/settings/cache/stats` | Cache entry counts, hit/miss ratio, and DB size |
+| `POST` | `/settings/cache/purge` | Deletes all cached metadata, images, searches, and access rows |
+| `POST` | `/settings/providers/{provider}/test` | Tests a configured provider connection |
 | `GET` | `/images/{size}/{image_path:path}` | `size` values below |
 | `GET` | `/plex/status` | Returns `linked`, `selected_server` |
 | `POST` | `/plex/oauth/start` | Returns `auth_url`, `pin_id` |

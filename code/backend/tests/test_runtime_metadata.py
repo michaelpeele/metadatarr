@@ -37,7 +37,7 @@ def test_metadata_search_miss_and_hit_with_stub(client, auth_headers, stub_tmdb,
 
     assert miss.status_code == 200
     assert miss.json() == {"candidates": [], "total_results": 0, "page": 1}
-    assert "x-cache" not in miss.headers
+    assert miss.headers.get("x-cache") == "MISS"
 
     stub_tmdb.search_results = [
         {
@@ -59,7 +59,17 @@ def test_metadata_search_miss_and_hit_with_stub(client, auth_headers, stub_tmdb,
     assert hit.json()["total_results"] == 1
     assert candidates[0]["tmdb_id"] == 11
     assert candidates[0]["title"] == "Hit"
-    assert "x-cache" not in hit.headers
+    assert hit.headers.get("x-cache") == "MISS"
+    assert stub_tmdb.search_calls == [("Nope", "movie", None), ("Hit", "movie", None)]
+
+    repeat = client.get(
+        "/v1/metadata/search",
+        params={"q": "Hit", "media_type": "movie"},
+        headers=auth_headers,
+    )
+    assert repeat.status_code == 200
+    assert repeat.headers.get("x-cache") == "HIT"
+    assert repeat.json() == hit.json()
     assert stub_tmdb.search_calls == [("Nope", "movie", None), ("Hit", "movie", None)]
 
     async def access_rows(db):

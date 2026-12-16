@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -15,6 +16,7 @@ from app.services.cache_refresh import (
     get_cache_refresh_config,
     set_cache_refresh_config,
 )
+from app.api.v1 import metadata as metadata_api
 from app.services.metadata import CacheService
 from app.services.providers import (
     PROVIDER_ORDER,
@@ -109,6 +111,50 @@ class SettingsUpdate(BaseModel):
         if lead is None and window is not None and window < cache_refresh_defaults()["lead_minutes"]:
             raise ValueError("cache_refresh_lead_minutes must not exceed cache_refresh_window_minutes")
         return self
+
+class CacheStatsResponse(BaseModel):
+    metadata_entries: int
+    image_entries: int
+    search_entries: int
+    expired_entries: int
+    hits: int
+    misses: int
+    hit_rate: float
+    db_size_bytes: int
+
+
+class CachePurgeResponse(BaseModel):
+    deleted_count: int
+    deleted_metadata: int
+    deleted_images: int
+    deleted_searches: int
+    deleted_access: int
+
+
+class ProviderTestResponse(BaseModel):
+    provider: str
+    ok: bool
+
+
+_PROVIDER_TEST_UNAVAILABLE = {
+    "tmdb": "TMDB API key not configured",
+    "tvdb": "TVDB API key not configured",
+    "omdb": "OMDb API key not configured",
+    "anilist": "AniList provider not available",
+}
+
+
+async def _resolve_provider_for_test(
+    request: Request, db: AsyncSession, provider: str
+):
+    if provider == "tmdb":
+        return await metadata_api._optional_tmdb(request, db)
+    if provider == "tvdb":
+        return await metadata_api._optional_tvdb(request, db)
+    if provider == "omdb":
+        return await metadata_api._optional_omdb(request, db)
+    return await metadata_api._optional_anilist(request, db)
+
 
 def mask_api_key(key: Optional[str]) -> Optional[str]:
     """Mask API key for secure response (show first 4 and last 4 chars)."""
@@ -334,3 +380,49 @@ async def cleanup_cache(
     cache = CacheService(db)
     deleted = await cache.cleanup_expired()
     return {"deleted_count": deleted}
+
+
+@router.get("/cache/stats", response_model=CacheStatsResponse)
+async def get_cache_stats(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key),
+):
+    """Report cache entry counts, hit/miss ratio, and database size."""
+    cache = CacheService(db)
+    return await cache.get_stats()
+
+
+@router.post("/cache/purge", response_model=CachePurgeResponse)
+async def purge_cache(
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key),
+):
+    """Delete every cached metadata, image, and search row."""
+    cache = CacheService(db)
+    return await cache.purge_all()
+
+
+@router.post("/providers/{provider}/test", response_model=ProviderTestResponse)
+async def test_provider_connection(
+    provider: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_key: str = Depends(get_current_api_key),
+):
+    """Test a configured provider connection with a lightweight search."""
+    if provider not in _PROVIDER_TEST_UNAVAILABLE:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    service = await _resolve_provider_for_test(request, db, provider)
+    if service is None:
+        raise HTTPException(
+            status_code=503,
+            detail=_PROVIDER_TEST_UNAVAILABLE[provider],
+        )
+    try:
+        await service.search("test", "movie")
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=502,
+            detail=f"{provider.upper()} connection failed",
+        )
+    return ProviderTestResponse(provider=provider, ok=True)

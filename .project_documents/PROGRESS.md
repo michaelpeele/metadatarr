@@ -4,6 +4,31 @@
 
 ---
 
+## Session 25 — Commit working tree, fix dependency audit, clear pending tests (2026-12-16)
+
+**Goal:** Commit and push the dirty MetaDatarr working tree (ignoring local plan docs, committing test files/AGENTS.md), clear the failing `test:dependency-audit` check, then work the pending test gaps in `.project_documents/PENDING_TESTS.md`.
+
+- Committed pre-existing working tree as `2781350 feat: add Plex account source setup, folder tree, and import matching fixes`, including `AGENTS.md`, the untracked backend/frontend test files, and `.project_documents/PLAN-*.md` added to `.gitignore` so sprint plan docs stay local.
+- Fixed the red dependency audit check: `code/frontend/package.json` now has `overrides: { "cross-spawn": "^7.1.2" }` and the lockfile resolves `cross-spawn@7.1.2` (from `vitest`/`execa`), committed as `24fba0e fix(frontend): override cross-spawn to ^7.1.2 to clear dependency audit`. `PATH="$HOME/.local/bin:$PATH" node scripts/test-dependency-audit.js` => `npm audit: exit=1, 15 findings, 0 blocking` (accepted dev-tool advisories only), both `pip-audit` runs `0 findings`, `dependency audit tests passed`. Pushed `main` to `origin` (`053304e..24fba0e`).
+
+**Pending tests implemented:**
+- New `code/backend/tests/test_runtime_auth_coverage.py` discovers every `APIRoute` depending on `get_current_api_key` and proves missing and revoked keys return `401` with `WWW-Authenticate: Bearer` on each protected route.
+- Search caching + `X-Cache`: added `CachedSearch` model/table, `CacheService.get_cached_search`/`set_cached_search`, and single-provider `GET /v1/metadata/search` now returns `X-Cache: MISS` then `HIT` with no second provider call (`test_metadata_search_miss_and_hit_with_stub`). Cleanup/purge cover search rows.
+- Cache hit/miss stats: added `hit_count` columns to `cached_metadata`/`cached_images`/`cached_searches`, `init_db` migration for existing DBs, atomic Setting counters (`cache_hit_count`/`cache_miss_count`, precreated in `init_db`), `GET /v1/settings/cache/stats`, and `POST /v1/settings/cache/purge` (`test_cache_stats_reports_hit_count_increment`, `test_cache_purge_clears_all_cache_tables`).
+- Settings UI: stats grid, `Purge Cache` action, and `Test Connection` calling new `POST /v1/settings/providers/{provider}/test` (`test_provider_connection_test_*`; `settings.test.jsx`).
+- Mobile navigation: collapsible hamburger menu below `sm` in `App.jsx` with icon-only page buttons (`responsive.test.jsx`).
+- Also fixed `.env.example` missing `TMDB_API_KEY` placeholder (pre-existing failing `test_settings_ignore_deploy_only_names_and_example_is_placeholder_only`), updated `scripts/test-cache-refresh.js` for search cleanup/stats contracts, updated README endpoint rows, and refreshed fingerprint-skip tests for auto-match `mapped_count` plus post-import mapped-count refresh in `import_service.py`.
+- `.project_documents/PENDING_TESTS.md` ticks: search cache/X-Cache, all-endpoint missing/revoked 401, cache hit count, provider test connection, cache stats + purge, hamburger nav. Docker runtime items remain pending (need a container build/run host check).
+
+**Verification evidence:**
+- `PYTHONPATH=. pytest tests -q` in `code/backend` (with `~/.local/bin` on PATH) => **468 passed in 354.12s**.
+- `npx vitest run` in `code/frontend` => **10 files / 57 tests passed in 21.76s**.
+- Static contracts: plan-links, icon, api-prefix, route-coverage, settings-contract, health-route, key-flows, poster-grid, ui-descriptions, workflow, production-gate, cache-refresh, docker-hardening, env-secrets, ci-workflow, https-config all pass.
+
+**Production gate:** no production container was promoted in this task; source/commit/test changes only.
+
+---
+
 ## Session 24 — Contract tests + sandbox smoke for metadatarr-integration (2026-12-07)
 
 **Goal:** Validation task in `plan.md` line 61 per `.project_documents/PLAN-metadatarr-integration-tests.md`: prove the three server-side contract changes (metadata search auth, TV season episodes, poster/backdrop URL derivation) with backend tests and sandbox/dev smoke evidence, without touching production.

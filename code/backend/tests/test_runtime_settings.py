@@ -4,11 +4,12 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import delete, select, update
 
 from app.api.v1.settings import mask_api_key
-from app.models import CachedImage, CachedMetadata, CachedMetadataAccess
+from app.models import CachedImage, CachedMetadata, CachedMetadataAccess, CachedSearch
 from app.services.cache_refresh import default_config as cache_refresh_defaults
 from app.services.metadata import CacheService
 
@@ -370,3 +371,129 @@ def test_settings_ignore_deploy_only_names_and_example_is_placeholder_only(monke
         value = re.search(rf"^# {name}=(.+)$", template, re.MULTILINE)
         assert value, f"template missing placeholder for {name}"
         assert "replace-with" in value.group(1), f"{name} is not a placeholder"
+
+
+def test_cache_stats_reports_hit_count_increment(client, auth_headers, stub_tmdb, run_db):
+    stub_tmdb.details = {
+        "tmdb_id": 501,
+        "title": "Stats Movie",
+        "vote_average": 7.0,
+        "vote_count": 5,
+    }
+
+    first = client.get(
+        "/v1/metadata/501", params={"media_type": "movie"}, headers=auth_headers
+    )
+    second = client.get(
+        "/v1/metadata/501", params={"media_type": "movie"}, headers=auth_headers
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert stub_tmdb.detail_calls == [(501, "movie")]
+
+    stats = client.get("/v1/settings/cache/stats", headers=auth_headers)
+    assert stats.status_code == 200
+    body = stats.json()
+    assert body["metadata_entries"] == 1
+    assert body["hits"] == 1
+    assert body["misses"] == 1
+    assert body["hit_rate"] == 0.5
+    assert body["db_size_bytes"] >= 0
+
+    async def row(db):
+        return (await db.execute(select(CachedMetadata))).scalar_one()
+
+    assert run_db(row).hit_count == 1
+
+
+def test_cache_purge_clears_all_cache_tables(client, auth_headers, run_db):
+    now = datetime.utcnow()
+
+    async def seed(db):
+        db.add_all(
+            [
+                CachedMetadata(
+                    media_type="movie",
+                    tmdb_id=1,
+                    provider="tmdb",
+                    raw_json="{}",
+                    expires_at=now + timedelta(days=1),
+                ),
+                CachedImage(
+                    image_path="/x.jpg",
+                    provider="tmdb",
+                    content_type="image/jpeg",
+                    file_size=1,
+                    file_path="/tmp/x.jpg",
+                    expires_at=now + timedelta(days=1),
+                ),
+                CachedSearch(
+                    provider="tmdb",
+                    query="Purge",
+                    search_type="movie",
+                    page=1,
+                    year=0,
+                    results_json="[]",
+                    total_results=0,
+                    expires_at=now + timedelta(days=1),
+                ),
+                CachedMetadataAccess(
+                    media_type="movie",
+                    tmdb_id=1,
+                    provider="tmdb",
+                    access_count=1,
+                    window_started_at=now,
+                    last_accessed_at=now,
+                ),
+            ]
+        )
+        await db.commit()
+
+    run_db(seed)
+
+    response = client.post("/v1/settings/cache/purge", headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["deleted_metadata"] == 1
+    assert body["deleted_images"] == 1
+    assert body["deleted_searches"] == 1
+    assert body["deleted_access"] == 1
+    assert body["deleted_count"] == 4
+
+    stats = client.get("/v1/settings/cache/stats", headers=auth_headers)
+    assert stats.status_code == 200
+    assert stats.json()["metadata_entries"] == 0
+    assert stats.json()["search_entries"] == 0
+
+
+def test_provider_connection_test_with_stub(client, auth_headers, stub_tmdb):
+    stub_tmdb.search_results = [
+        {"id": 1, "title": "ok", "vote_average": 0, "vote_count": 0}
+    ]
+
+    response = client.post("/v1/settings/providers/tmdb/test", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json() == {"provider": "tmdb", "ok": True}
+    assert stub_tmdb.search_calls == [("test", "movie", None)]
+
+
+def test_provider_connection_test_unknown_and_unconfigured(client, auth_headers):
+    unknown = client.post("/v1/settings/providers/unknown/test", headers=auth_headers)
+    assert unknown.status_code == 404
+
+    unconfigured = client.post("/v1/settings/providers/tvdb/test", headers=auth_headers)
+    assert unconfigured.status_code == 503
+
+
+def test_provider_connection_test_maps_upstream_failure(
+    client, auth_headers, stub_tmdb, monkeypatch
+):
+    async def fail(query, media_type, year=None):
+        raise httpx.ConnectError("boom")
+
+    monkeypatch.setattr(stub_tmdb, "search", fail)
+
+    response = client.post("/v1/settings/providers/tmdb/test", headers=auth_headers)
+    assert response.status_code == 502
+    assert response.json()["detail"] == "TMDB connection failed"

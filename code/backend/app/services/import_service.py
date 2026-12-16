@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -254,6 +254,7 @@ async def _find_confident_match(
     async def _search(query: str, media_type: str, year: Optional[int]):
         try:
             results = await metadata_api.search_media(
+                response=Response(),
                 q=query,
                 media_type=media_type,
                 year=year,
@@ -637,6 +638,24 @@ async def run_bulk_import(job_id: str, providers: ProviderMap, full: bool = Fals
                 for source_id, item, source_base_path in items
             )
         )
+
+        # Auto-matches are written concurrently above; refresh every stored
+        # mapped_count after all items finish so the intact guard matches the
+        # final live match count on the next run.
+        async with async_session_maker() as refresh_db:
+            for source_id in {source_id for source_id, _, _ in items}:
+                live_mapped = await manual_match_count(refresh_db, source_id)
+                rows = (
+                    await refresh_db.execute(
+                        select(ScanFingerprint).where(
+                            ScanFingerprint.source_id == source_id,
+                            ScanFingerprint.fingerprint.isnot(None),
+                        )
+                    )
+                ).scalars()
+                for row in rows:
+                    row.mapped_count = live_mapped
+            await refresh_db.commit()
 
         status["phase"] = "complete"
         status["state"] = "completed"

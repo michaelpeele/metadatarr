@@ -35,6 +35,7 @@ class CachedMetadata(Base):
     raw_json = Column(Text, nullable=False)
     fetched_at = Column(DateTime, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
+    hit_count = Column(Integer, nullable=False, default=0)
     
     __table_args__ = (
         UniqueConstraint('media_type', 'tmdb_id', 'provider', name='uq_cached_metadata'),
@@ -64,6 +65,33 @@ class CachedMetadataAccess(Base):
         Index('ix_cached_metadata_access_window', 'window_started_at'),
         Index('ix_cached_metadata_access_last_accessed', 'last_accessed_at'),
         Index('ix_cached_metadata_access_attempt', 'last_refresh_attempt_at'),
+    )
+
+
+class CachedSearch(Base):
+    """Cached provider search results keyed by provider/query/media/year/page."""
+
+    __tablename__ = "cached_searches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    provider = Column(String(20), nullable=False)
+    query = Column(String(500), nullable=False)
+    search_type = Column(String(50), nullable=False)
+    language = Column(String(10), nullable=False, default='en-US')
+    page = Column(Integer, nullable=False, default=1)
+    year = Column(Integer, nullable=False, default=0)
+    results_json = Column(Text, nullable=False)
+    total_results = Column(Integer, nullable=False, default=0)
+    fetched_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    hit_count = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint(
+            'provider', 'query', 'search_type', 'language', 'page', 'year',
+            name='uq_cached_searches',
+        ),
+        Index('ix_cached_searches_expires', 'expires_at'),
     )
 
 
@@ -150,6 +178,7 @@ class CachedImage(Base):
     file_path = Column(String(500), nullable=False)  # Local filesystem path
     fetched_at = Column(DateTime, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
+    hit_count = Column(Integer, nullable=False, default=0)
     
     __table_args__ = (
         Index('ix_cached_images_expires', 'expires_at'),

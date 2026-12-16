@@ -1,13 +1,14 @@
 import json
 import logging
+import os
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models import (
-    CachedMetadata, CachedImage, CachedMetadataAccess, ManualMatch,
+    CachedMetadata, CachedImage, CachedMetadataAccess, CachedSearch, ManualMatch,
     RegisteredSource, Setting,
 )
 from app.services.auth import AuthService
@@ -63,6 +64,85 @@ class CacheService:
     
     def _calculate_expiry(self, ttl_days: int) -> datetime:
         return datetime.utcnow() + timedelta(days=ttl_days)
+
+    async def _bump_setting_counter(self, key: str, amount: int = 1) -> None:
+        """Atomically increment a numeric settings counter (concurrent-safe)."""
+        await self.db.execute(
+            text(
+                "INSERT INTO settings (key, value, updated_at) "
+                "VALUES (:key, :value, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "value = CAST(CAST(value AS INTEGER) + :amount AS TEXT), "
+                "updated_at = CURRENT_TIMESTAMP"
+            ),
+            {"key": key, "value": str(amount), "amount": amount},
+        )
+
+    async def get_cached_search(
+        self, provider: str, query: str, media_type: str,
+        year: Optional[int] = None, page: int = 1,
+    ) -> Optional[Dict[str, Any]]:
+        result = await self.db.execute(
+            select(CachedSearch).where(
+                CachedSearch.provider == provider,
+                CachedSearch.query == query,
+                CachedSearch.search_type == media_type,
+                CachedSearch.page == page,
+                CachedSearch.year == (year or 0),
+                CachedSearch.expires_at > datetime.utcnow(),
+            )
+        )
+        cached = result.scalar_one_or_none()
+        if cached:
+            cached.hit_count = (cached.hit_count or 0) + 1
+            await self._bump_setting_counter("cache_hit_count")
+            await self.db.commit()
+            return {
+                "candidates": json.loads(cached.results_json),
+                "total_results": cached.total_results or 0,
+            }
+        await self._bump_setting_counter("cache_miss_count")
+        await self.db.commit()
+        return None
+
+    async def set_cached_search(
+        self, provider: str, query: str, media_type: str,
+        year: Optional[int], page: int, candidates: list, total_results: int,
+        ttl_days: Optional[int] = None,
+    ) -> CachedSearch:
+        if ttl_days is None:
+            ttl_days = await self.get_ttl_days()
+        expires_at = self._calculate_expiry(ttl_days)
+        result = await self.db.execute(
+            select(CachedSearch).where(
+                CachedSearch.provider == provider,
+                CachedSearch.query == query,
+                CachedSearch.search_type == media_type,
+                CachedSearch.page == page,
+                CachedSearch.year == (year or 0),
+            )
+        )
+        cached = result.scalar_one_or_none()
+        if cached:
+            cached.results_json = json.dumps(candidates)
+            cached.total_results = total_results
+            cached.fetched_at = datetime.utcnow()
+            cached.expires_at = expires_at
+        else:
+            cached = CachedSearch(
+                provider=provider,
+                query=query,
+                search_type=media_type,
+                page=page,
+                year=year or 0,
+                results_json=json.dumps(candidates),
+                total_results=total_results,
+                expires_at=expires_at,
+            )
+            self.db.add(cached)
+        await self.db.commit()
+        await self.db.refresh(cached)
+        return cached
     
     async def get_cached_metadata(
         self, media_type: str, tmdb_id: int, provider: str = "tmdb"
@@ -78,7 +158,12 @@ class CacheService:
         )
         cached = result.scalar_one_or_none()
         if cached:
+            cached.hit_count = (cached.hit_count or 0) + 1
+            await self._bump_setting_counter("cache_hit_count")
+            await self.db.commit()
             return json.loads(cached.raw_json)
+        await self._bump_setting_counter("cache_miss_count")
+        await self.db.commit()
         return None
     
     async def set_cached_metadata(
@@ -190,7 +275,15 @@ class CacheService:
                 CachedImage.expires_at > datetime.utcnow()
             )
         )
-        return result.scalar_one_or_none()
+        cached = result.scalar_one_or_none()
+        if cached:
+            cached.hit_count = (cached.hit_count or 0) + 1
+            await self._bump_setting_counter("cache_hit_count")
+            await self.db.commit()
+            return cached
+        await self._bump_setting_counter("cache_miss_count")
+        await self.db.commit()
+        return None
     
     async def set_cached_image(
         self, image_path: str, provider: str, content_type: str, file_size: int, file_path: str, ttl_days: Optional[int] = None
@@ -244,6 +337,11 @@ class CacheService:
             delete(CachedImage).where(CachedImage.expires_at <= now)
         )
 
+        # Clean expired search results
+        search_result = await self.db.execute(
+            delete(CachedSearch).where(CachedSearch.expires_at <= now)
+        )
+
         # Drop access counters that no longer have a cache row; the returned
         # count intentionally stays limited to metadata/image rows.
         matching_cache = select(1).where(
@@ -256,4 +354,115 @@ class CacheService:
         )
 
         await self.db.commit()
-        return metadata_result.rowcount + image_result.rowcount
+        return (
+            metadata_result.rowcount
+            + image_result.rowcount
+            + search_result.rowcount
+        )
+
+    async def purge_all(self) -> Dict[str, int]:
+        """Delete every cached row and reset hit/miss counters."""
+        metadata_result = await self.db.execute(delete(CachedMetadata))
+        image_result = await self.db.execute(delete(CachedImage))
+        search_result = await self.db.execute(delete(CachedSearch))
+        access_result = await self.db.execute(delete(CachedMetadataAccess))
+        await self.db.execute(
+            select(Setting).where(
+                Setting.key.in_(["cache_hit_count", "cache_miss_count"])
+            )
+        )
+        for setting in (
+            await self.db.execute(
+                select(Setting).where(
+                    Setting.key.in_(["cache_hit_count", "cache_miss_count"])
+                )
+            )
+        ).scalars():
+            setting.value = "0"
+            setting.updated_at = datetime.utcnow()
+        await self.db.commit()
+        metadata_deleted = metadata_result.rowcount or 0
+        image_deleted = image_result.rowcount or 0
+        search_deleted = search_result.rowcount or 0
+        access_deleted = access_result.rowcount or 0
+        return {
+            "deleted_count": (
+                metadata_deleted + image_deleted + search_deleted + access_deleted
+            ),
+            "deleted_metadata": metadata_deleted,
+            "deleted_images": image_deleted,
+            "deleted_searches": search_deleted,
+            "deleted_access": access_deleted,
+        }
+
+    async def _db_size_bytes(self) -> int:
+        url = settings.DATABASE_URL
+        if url.startswith("sqlite") and "///" in url:
+            path = url.split("///", 1)[1]
+            if path and path != ":memory:" and os.path.exists(path):
+                try:
+                    return os.path.getsize(path)
+                except OSError:
+                    return 0
+        return 0
+
+    async def get_stats(self) -> Dict[str, Any]:
+        """Summarize cache row counts, hits/misses, hit rate, and DB size."""
+        now = datetime.utcnow()
+        metadata_entries = (
+            await self.db.execute(select(func.count()).select_from(CachedMetadata))
+        ).scalar_one()
+        image_entries = (
+            await self.db.execute(select(func.count()).select_from(CachedImage))
+        ).scalar_one()
+        search_entries = (
+            await self.db.execute(select(func.count()).select_from(CachedSearch))
+        ).scalar_one()
+        expired_entries = (
+            await self.db.execute(
+                select(func.count()).select_from(CachedMetadata).where(
+                    CachedMetadata.expires_at <= now
+                )
+            )
+        ).scalar_one() + (
+            await self.db.execute(
+                select(func.count()).select_from(CachedImage).where(
+                    CachedImage.expires_at <= now
+                )
+            )
+        ).scalar_one() + (
+            await self.db.execute(
+                select(func.count()).select_from(CachedSearch).where(
+                    CachedSearch.expires_at <= now
+                )
+            )
+        ).scalar_one()
+        metadata_hits = (
+            await self.db.execute(select(func.coalesce(func.sum(CachedMetadata.hit_count), 0)))
+        ).scalar_one()
+        image_hits = (
+            await self.db.execute(select(func.coalesce(func.sum(CachedImage.hit_count), 0)))
+        ).scalar_one()
+        search_hits = (
+            await self.db.execute(select(func.coalesce(func.sum(CachedSearch.hit_count), 0)))
+        ).scalar_one()
+        hits = int(metadata_hits or 0) + int(image_hits or 0) + int(search_hits or 0)
+        miss_result = await self.db.execute(
+            select(Setting).where(Setting.key == "cache_miss_count")
+        )
+        miss_setting = miss_result.scalar_one_or_none()
+        try:
+            misses = int(miss_setting.value) if miss_setting else 0
+        except (TypeError, ValueError):
+            misses = 0
+        total = hits + misses
+        return {
+            "metadata_entries": metadata_entries,
+            "image_entries": image_entries,
+            "search_entries": search_entries,
+            "expired_entries": expired_entries,
+            "hits": hits,
+            "misses": misses,
+            "hit_rate": round(hits / total, 4) if total else 0.0,
+            "db_size_bytes": await self._db_size_bytes(),
+        }

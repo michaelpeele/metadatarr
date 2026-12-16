@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Database, Key, Server, Settings, Film, Tv, FolderOpen, LogOut } from 'lucide-react'
+import { Database, Key, Server, Settings, Film, Tv, FolderOpen, LogOut, Menu, X } from 'lucide-react'
 import SettingsPage from './pages/SettingsPage'
 import MatchesPage from './pages/MatchesPage'
 import SourcesPage from './pages/SourcesPage'
@@ -34,6 +34,7 @@ function App() {
   const [loginRequired, setLoginRequired] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const [importTick, setImportTick] = useState(0)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -95,6 +96,7 @@ function App() {
 
   const showPage = (page) => {
     setCurrentPage(page)
+    setMenuOpen(false)
     const target = `#${page}`
     if (window.location.hash !== target) {
       window.location.hash = page
@@ -172,7 +174,7 @@ function App() {
               </div>
             </div>
 
-            <nav className="flex gap-2">
+            <nav className="hidden sm:flex gap-2">
               <button
                 onClick={() => showPage('matches')}
                 aria-label="Matches"
@@ -224,7 +226,66 @@ function App() {
                 </button>
               )}
             </nav>
+            <button
+              type="button"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+              className="sm:hidden flex items-center justify-center px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700 transition-colors"
+            >
+              {menuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
+          {menuOpen && (
+            <nav aria-label="Mobile navigation" className="sm:hidden flex flex-col gap-2 mt-4">
+              <button
+                onClick={() => showPage('matches')}
+                aria-label="Matches"
+                title="Matches"
+                className={`flex items-center justify-center px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'matches'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Film className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => showPage('sources')}
+                aria-label="Sources"
+                title="Sources"
+                className={`flex items-center justify-center px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'sources'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <FolderOpen className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => showPage('settings')}
+                aria-label="Settings"
+                title="Settings"
+                className={`flex items-center justify-center px-4 py-2 rounded-lg transition-colors ${
+                  currentPage === 'settings'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              {loginRequired && authenticated && (
+                <button
+                  onClick={handleSignOut}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="flex items-center justify-center px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
+            </nav>
+          )}
         </div>
       </header>
 

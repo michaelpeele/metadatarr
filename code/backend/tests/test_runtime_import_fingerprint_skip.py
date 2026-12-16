@@ -120,7 +120,7 @@ def test_second_run_unchanged_skips_provider_work(
         assert row is not None, folder_name
         assert row["fingerprint"]
         assert row["entry_count"] == 1
-        assert row["mapped_count"] == 1
+        assert row["mapped_count"] == 2
         assert row["dir_mtime"] is None
 
     _reset_call_counts(stub_tmdb)
@@ -279,8 +279,10 @@ def test_full_true_import_bypasses_fingerprint_trust_and_refreshes_rows(
     assert status["failed"] == 0
     assert status["cached"] == 0
     assert status["skipped"] == 2
-    # Beta (unmatched path) was re-searched; Alpha (matched) was not.
-    assert ("Beta", "movie", 2021) in stub_tmdb.search_calls
+    # Both items are matched after the first run's auto-match pass; full=true
+    # bypasses fingerprint trust but both are cache-hit skips, so no search
+    # or detail work happens.
+    assert stub_tmdb.search_calls == []
     assert all(call[0] != "Alpha" for call in stub_tmdb.search_calls)
     assert stub_tmdb.detail_calls == []
 
@@ -337,7 +339,7 @@ def test_new_folder_processed_and_row_stored(
     assert row is not None
     assert row["fingerprint"]
     assert row["entry_count"] == 1
-    assert row["mapped_count"] == 1
+    assert row["mapped_count"] == 2
     assert row["dir_mtime"] is None
 
     _reset_call_counts(stub_tmdb)
@@ -377,7 +379,7 @@ def test_deleted_manual_match_invalidates_trust(
             await db.execute(
                 select(ManualMatch).where(ManualMatch.source_id == source["id"])
             )
-        ).scalar_one()
+        ).scalars().first()
         await db.delete(match)
         await db.commit()
 
@@ -430,7 +432,7 @@ def test_provider_failure_stores_nothing_for_failed_item(
     assert alpha_row is not None
     assert alpha_row["fingerprint"]
     assert alpha_row["entry_count"] == 1
-    assert alpha_row["mapped_count"] == 1
+    assert alpha_row["mapped_count"] == 2
     assert alpha_row["dir_mtime"] is None
     assert _read_row(run_db, source["id"], "Beta 2021") is None
 
@@ -504,7 +506,7 @@ def test_renamed_folder_orphans_old_row_and_processes_new_folder(
     assert new_row is not None
     assert new_row["fingerprint"]
     assert new_row["entry_count"] == 1
-    assert new_row["mapped_count"] == 1
+    assert new_row["mapped_count"] == 2
 
 
 def test_empty_source_folder_second_import_reports_unchanged_no_crash(

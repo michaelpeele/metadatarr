@@ -55,6 +55,30 @@ const installRoutes = (importStatuses = []) => {
     if (pathname === '/api/v1/settings/cache/cleanup' && method === 'POST') {
       return globalThis.jsonResponse({ deleted_count: 7 })
     }
+    if (pathname === '/api/v1/settings/cache/stats' && method === 'GET') {
+      return globalThis.jsonResponse({
+        metadata_entries: 12,
+        image_entries: 4,
+        search_entries: 2,
+        expired_entries: 1,
+        hits: 30,
+        misses: 10,
+        hit_rate: 0.75,
+        db_size_bytes: 2048,
+      })
+    }
+    if (pathname === '/api/v1/settings/cache/purge' && method === 'POST') {
+      return globalThis.jsonResponse({
+        deleted_count: 18,
+        deleted_metadata: 12,
+        deleted_images: 4,
+        deleted_searches: 2,
+        deleted_access: 0,
+      })
+    }
+    if (pathname === '/api/v1/settings/providers/tmdb/test' && method === 'POST') {
+      return globalThis.jsonResponse({ provider: 'tmdb', ok: true })
+    }
     if (pathname === '/api/v1/auth/keys' && method === 'POST') {
       return globalThis.jsonResponse({ key: 'new-generated-key', prefix: 'new-generated-key'.slice(0, 16) }, 201)
     }
@@ -171,5 +195,37 @@ describe('settings page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Revoke/ }))
     await waitFor(() => expect(onApiKeyCleared).toHaveBeenCalledTimes(1))
+  })
+
+  it('displays cache stats and purges all cached entries', async () => {
+    installRoutes()
+    render(<SettingsPage onApiKeyCleared={vi.fn()} />)
+
+    expect(await screen.findByText('Metadata entries')).toBeTruthy()
+    expect(await screen.findByText('75%')).toBeTruthy()
+    expect(await screen.findByText('2.0 KB')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Purge Cache' }))
+
+    expect(window.confirm).toHaveBeenCalledWith(
+      'Purge all cached metadata, images, and searches?',
+    )
+    expect(await screen.findByText('Purged 18 cached entries')).toBeTruthy()
+  })
+
+  it('tests the TMDB provider connection', async () => {
+    installRoutes()
+    render(<SettingsPage onApiKeyCleared={vi.fn()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test Connection' }))
+
+    expect(await screen.findByText('TMDB connection successful')).toBeTruthy()
+    expect(
+      global.fetch.mock.calls.some(
+        ([input, init]) =>
+          pathOf(input) === '/api/v1/settings/providers/tmdb/test' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(true)
   })
 })
